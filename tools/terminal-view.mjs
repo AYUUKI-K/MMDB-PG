@@ -7,7 +7,13 @@ const colored=(process.stdout.isTTY||process.env.MEOW_MENU_COLOR==='1')&&!('NO_C
 const esc=String.fromCharCode(27);
 const paint=(key,value)=>colored?`${esc}[38;2;${colors[key]}m${value}${esc}[0m`:value;
 const row=(key,label)=>console.log('   '+paint('key',key)+'  '+paint('ink',label));
-export function releaseNotes(){console.log(`MEOW-FM · 2.0.14
+export function releaseNotes(){console.log(`MEOW-FM · 2.1.0
+
+• 模块化重构服务端（拆分为 http-helpers / ws-bridge / generation-runner）与独立控制台脚本（manager-page-script），协议槽位常量化并恢复多行缩进。
+• 移除 downloads/ 二进制预打包产物、1.18.x legacy-components 兼容镜像、重复扩展副本、headless-* 转发垫片与旧版独立启停脚本。
+• 新增 GitHub Actions 跨平台 CI（Ubuntu / Windows）与统一测试脚本，精简并更新架构及使用文档。
+
+2.0.14：
 
 • 酒馆刷新模型列表即可选 pg-gemini-4-neon-抗截断。浏览器模式会给 PG 目录中新发现且支持函数工具的文本模型自动添加抗截断选项。
 

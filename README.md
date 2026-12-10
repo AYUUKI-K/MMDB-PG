@@ -2,7 +2,7 @@
 
 终端菜单使用 MEOW-FM 名称，沿用 MMDB 文件名和安装路径。
 
-把已登录的 Google AI Studio Playground 连接到酒馆或兼容 OpenAI 的客户端。当前源码版本 **2.0.14**，支持 Windows、Linux 和 Android Termux，需要 Node.js 22+、npm，以及支持用户脚本的浏览器。
+把已登录的 Google AI Studio Playground 连接到酒馆或兼容 OpenAI 的客户端。当前源码版本 **2.1.0**，支持 Windows、Linux 和 Android Termux，需要 Node.js 22+、npm，以及支持用户脚本的浏览器。
 
 **菜单 1 同时启动本机和局域网入口。** 本机默认填 `http://127.0.0.1:8765/v1`。同一局域网的其他设备填菜单显示的「手机酒馆地址」，默认端口为 8766。首次自动识别失败时，可在菜单里选地址编号，或输入运行 MMDB 的手机、平板或电脑的局域网 IPv4。连接地址会在启动成功后保存。两边的默认密钥都是 **`mmdb`**。
 

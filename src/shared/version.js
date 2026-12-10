@@ -1,1 +1,1 @@
-export const MMDB_VERSION='2.0.14';
+export const MMDB_VERSION='2.1.0';
