@@ -1,6 +1,6 @@
 # 项目架构与目录约定
 
-本文对应 1.18.0 的目录与维护流程。日常安装和数字菜单操作见 [INSTALLATION.md](INSTALLATION.md)。
+本文对应 2.0.14 的目录与维护流程。日常安装和数字菜单操作见 [INSTALLATION.md](INSTALLATION.md)。
 
 ## 一个源码项目，两种运行入口
 
@@ -22,19 +22,26 @@
 
 | 位置 | 职责 |
 | --- | --- |
-| src/server/server.mjs | HTTP / WebSocket 入口、单页面连接和请求生命周期编排 |
+| src/server/server.mjs | HTTP 路由装配、配置与实验开关控制、生命周期协调 |
+| src/server/http-helpers.mjs | 请求体读取、常量时间鉴权、Host/Origin 校验与错误响应封装 |
+| src/server/ws-bridge.mjs | `/api/build/ws` WebSocket 桥接、页面注册接管、目录同步与心跳 |
+| src/server/generation-runner.mjs | 对话生成编排（协议转换、读取输入、抗截断工具、续写、流式与审计） |
 | src/server/launch.mjs | 启动核心和可选 LAN 服务，处理进程记录和退出 |
 | src/server/lan-gateway.mjs | 私网入口、来源检查与请求转发 |
-| src/server/protocol.mjs | 协议转换、分帧、完成状态与错误定义 |
+| src/server/protocol.mjs | 协议槽位常量（`WIRE_SLOT`/`GEN_CONFIG_SLOT`/`PART_SLOT`/`FRAME_SLOT`）、转换、分帧与错误定义 |
 | src/server/anti-truncation.mjs、continuation.mjs、input-read.mjs | 工具正文、续写和输入读取流程 |
 | src/server/capabilities.mjs、deadlines.mjs | 模型能力与请求期限 |
 | src/server/config.mjs、diagnostics.mjs、metrics.mjs | 配置、诊断与用量统计 |
 | src/server/paths.mjs | 安装目录和构建资源路径，独立于调用者当前目录 |
 | src/browser/ | 面板、Google 页面会话、执行器、恢复与引导 |
 | src/shared/ | 版本和生成设置定义；不依赖 Node 或 DOM |
+| browser-extension/ | Chrome / Edge 一键抓取凭证扩展（唯一源码真源） |
+| runtime-manager/src/headless-manager.mjs | 独立模式本地 HTTP 控制服务与 API 路由 |
+| runtime-manager/src/manager-page-script.mjs | 独立控制台 HTML 模板与前端交互脚本 |
 | scripts/ | 操作系统相关菜单和前台启动、停止脚本 |
-| tools/ | 构建、打包、便携进程管理和诊断工具 |
-| tests/ | 源码回归与 Windows / Unix 安装管理器测试 |
+| tools/ | 构建、扩展同步（`sync-browser-extension.mjs`）、打包、便携进程管理和诊断工具 |
+| tests/ | 源码回归、扩展同步校验与 Windows / Unix 安装管理器测试 |
+| .github/workflows/ci.yml | GitHub Actions 跨平台（Ubuntu / Windows）自动验证流水线 |
 
 服务端依赖 shared，不导入浏览器页面实现。LAN 网关只依赖配置模块，避免经由 HTTP 主服务读取配置。浏览器产物由 tools/build-userscript.mjs 按显式模块顺序拼装，生成过程不需要第三方打包器。
 
@@ -49,7 +56,7 @@ mmdb-manager.ps1 和 mmdb.sh 是固定更新器的独立分发入口。现有用
 - 固定安装器仍接收含 mmdb-pg/package.json、build.mjs、launch.mjs、server.mjs 等入口的 ZIP。Windows 固定管理器复制 MMDB.cmd 与 mmdb-manager.ps1，Unix 固定管理器复制 mmdb.sh。
 - 直接启动、便携菜单、固定安装器都通过同一根目录构建入口和启动入口运行。
 
-主菜单直接展示全部操作：1 启动、2 更新全部、3 仅浏览器脚本、4 状态与地址、5 日志、6 停止、7 局域网；其余维护操作按安装方式直接列出。更新全部自动串联程序更新、后台启动及浏览器脚本安装页，浏览器确认与刷新仍由用户完成。
+主菜单按网页模式常用流程排列：**1 启动 / 继续使用、2 更新全部、3 安装 / 更新网页脚本、4 连接地址与使用说明、5 更多**、**0 退出**。独立模式、账号管理、日志、重启、停止、启动与守护及修复入口集中在「更多」。更新全部自动串联程序更新、后台启动及浏览器脚本安装页，浏览器确认与刷新仍由用户完成。
 
 菜单每次展示时读取安装 manifest，显示 MEOW-FM 与文件版本；状态页区分文件、运行中的后台和浏览器脚本版本。便携 8 修复依赖，固定 8 切回本机，二者不混用。后台启动日志明确退出菜单后继续运行，前台入口仍提示保留终端、Ctrl+C 停止。状态页按实际运行模式区分本机地址与手机 LAN 地址。
 
@@ -71,7 +78,9 @@ dist/ 只放可重建的 local-pg.user.js 和 preview.html。服务端的 /local
 
 artifacts/ 存放本地发布包。打包器只纳入明确的源码目录、文档、许可证、入口与指定生成文件；不递归打包仓库、downloads、依赖、日志或用户配置。固定时间戳、排序和换行归一化使相同源码可重复生成相同 ZIP。
 
-downloads/ 是现有线上更新器的兼容地址。普通 npm run package 不覆盖它，只有显式 --update-latest 才更新 ZIP 和校验和。每次正式发布前应先完成测试和解包启动验证。
+`browser-extension/` 为凭证助手扩展的唯一源码真源。`npm run build` 会先执行 `tools/sync-browser-extension.mjs` 将其同步至 `runtime-manager/browser-extension/`，再由 `tools/build-legacy-components.mjs` 生成 `tools/legacy-components.json`，并由 `tests/extension-sync.test.mjs` 防止两份副本漂移。
+
+downloads/ 是现有线上更新器的兼容地址。普通 npm run package 不覆盖它，只有显式 --update-latest 才更新 ZIP 和校验和。每次正式发布前应先完成测试和解包启动验证；后续可逐步迁移至 GitHub Releases 分发预打包产物以精简仓库二进制历史。
 
 ## 验证与发布
 
@@ -80,10 +89,13 @@ downloads/ 是现有线上更新器的兼容地址。普通 npm run package 不�
 ```sh
 npm ci --ignore-scripts
 npm test
+npm run test:runtime-manager
 npm run package
 npm run test:package
 npm run test:update
 ```
+
+可用 `npm run test:all` 一键串联主仓库与 `runtime-manager` 单元测试。仓库内置 `.github/workflows/ci.yml`，在 `push` 到 `main` 或发起 `pull_request` 时自动于 Ubuntu 与 Windows 上执行上述构建、单测、打包冒烟与管理器集成校验。
 
 Windows 固定管理器检查为 `npm run test:manager:windows`；Linux / Termux 固定管理器隔离检查为 `npm run test:manager:unix`，需 Bash、unzip、Node.js 与 npm。测试不连接 Google；Git Bash 的语法与菜单检查不等于 Termux 真机后台验证。
 

@@ -16,6 +16,27 @@ Windows 旧版更新提示「无法确认进程状态」或 `EPERM` / `EBUSY` �
 
 macOS 首次安装见 [Mac 简易安装指南](docs/MACOS_QUICKSTART.md)。
 
+> [!WARNING]
+> **局域网共享安全提示**：菜单 1 默认同时启动局域网网关（端口 `8766`），且默认 API Key 为公开值 `mmdb`。若在校园网、公司内网或合租 Wi-Fi 下启用局域网入口，请先在安装根目录 `config.json` 中将 `apiKey` 修改为高强度随机密钥（4 个字符以上，建议 16 位以上），避免同网段其他设备调用你的额度。
+
+## 架构概览：网页模式 vs 独立模式
+
+MMDB 并非简单的接口套皮，而是包含**自研协议/工具增强层**与两种可选执行后端：
+
+```mermaid
+flowchart LR
+    Client["SillyTavern / OpenAI 客户端"] -->|"HTTP :8765 (本机) / :8766 (LAN 网关)"| Core["MMDB Node 协议层 (抗截断 / 续写 / 工具 / 思考强度 / 审计)"]
+    Core -->|"网页模式 (默认 · 纯自研)"| WS["本地 WebSocket 桥 (/api/build/ws)"]
+    WS -->|"Tampermonkey 用户脚本"| Page["AI Studio 浏览器标签页"]
+    Page -->|"原生 WAA / Fetch"| Google["Google AI Studio RPC"]
+    Core -->|"独立模式 (可选 · 进程隔离)"| Pool["runtime-manager (账号池租约 / 扩展抓取 / 诊断)"]
+    Pool -->|"本机 HTTP 适配"| Upstream["AIStudio2API v0.2.18 (独立进程)"]
+    Upstream -->|"Cookie / OAuth / SpiderMonkey WAA"| Google
+```
+
+- **网页模式（核心默认）**：完全由 MMDB Node 服务端 + 油猴脚本直连浏览器会话完成，不依赖任何第三方反代进程。
+- **独立模式（可选无浏览器方案）**：MMDB 负责协议增强、跨进程账号池、凭证扩展与诊断控制台；底层的 Google Cookie/OAuth 签名与 WAA 验证通过进程隔离交由固定版本 `AIStudio2API` 处理（详见 [ARCHITECTURE.md](docs/ARCHITECTURE.md) 与 [THIRD_PARTY.md](docs/THIRD_PARTY.md)）。
+
 ## 先选你的用法
 
 无浏览器后端见[独立运行时与凭证管理](docs/HEADLESS.md)。已拆出 [Runtime Manager 独立控制台](runtime-manager/README.md)：直接双击 `runtime-manager/Manager.cmd` 管理账号池、Camoufox、后台启停与无人值守。默认优先用完当前账号，支持额度冷却、失效切换和进程恢复；Windows 登录自启动默认关闭。
@@ -116,14 +137,15 @@ npm start
 
 局域网前台入口为 `npm run start:lan`。Git 克隆安装也可选菜单 **2**，按当前分支的上游快进更新。有本地改动时会列出文件并暂停。仍在旧版的克隆安装需先在安装目录执行一次 `git pull --ff-only`，再重开菜单选 **2**。源码目录、测试与发布命令见[架构与维护说明](docs/ARCHITECTURE.md#验证与发布)。
 
-## 文档与来源
+## 文档导航与来源
 
-- [安装、迁移与更新](docs/INSTALLATION.md)
-- [使用、配置与排查](docs/USAGE.md)
-- [便携包内快速说明](docs/PORTABLE_README.txt)
-- [架构与维护](docs/ARCHITECTURE.md)
-- [历史更新](docs/HISTORY.md)、[历史实验](docs/EXPERIMENTS.md)、[历史模型调查](docs/MODEL_OBSERVABILITY.md)
-- [许可证](LICENSE)、[第三方来源与许可](docs/THIRD_PARTY.md)
+| 类别 | 文档 | 说明 |
+| --- | --- | --- |
+| 安装与迁移 | [安装、迁移与更新](docs/INSTALLATION.md) / [Mac 指南](docs/MACOS_QUICKSTART.md) | 首次安装、Termux 修复、固定管理器与迁移 |
+| 日常使用 | [使用、配置与排查](docs/USAGE.md) / [便携包快速说明](docs/PORTABLE_README.txt) | 思考强度、抗截断、客户端工具、安卓画中画与 FAQ |
+| 独立模式 | [独立运行时与凭证管理](docs/HEADLESS.md) / [Runtime Manager](runtime-manager/README.md) / [Bot 升级指南](docs/BOT_UPGRADE.md) | 无浏览器后端、账号池、Chrome OAuth 与图像输入 |
+| 架构与开发 | [架构与维护](docs/ARCHITECTURE.md) / [第三方来源与许可](docs/THIRD_PARTY.md) / [许可证](LICENSE) | 模块拆分、协议边界、打包与 CI 规范 |
+| 历史归档 | [更新日志](docs/HISTORY.md) / [实验记录](docs/EXPERIMENTS.md) / [模型观测](docs/MODEL_OBSERVABILITY.md) / [1.5.0 评审](docs/archive/AUTHOR_REVIEW_1.5.0.txt) / [2.0.0 验证](docs/archive/RELEASE_2.0.0.md) | 历史版本演进与早期验证快照 |
 
 感谢 [AIStudio2API](https://github.com/Mag1cFall/AIStudio2API)、[CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)、[agy2api](https://github.com/su-kaka/agy2api) 与其注明的 [Antigravity-gateway](https://github.com/Xeltra233/Antigravity-gateway)、[aistudio-api](https://github.com/DeconstructedCube/aistudio-api)、早期 Catiecli Executor，以及 SillyTavern、Tampermonkey、Chrome 的接口文档。各自使用范围与许可见第三方说明。
 
