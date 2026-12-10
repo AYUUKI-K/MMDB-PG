@@ -7,6 +7,8 @@
     "build": "node build.mjs",
     "start": "node build.mjs && node launch.mjs",
     "test": "node build.mjs && node --test tests/*.test.mjs",
+    "test:runtime-manager": "npm --prefix runtime-manager test",
+    "test:all": "npm test && npm run test:runtime-manager",
     "start:lan": "node build.mjs && node launch.mjs --lan",
     "headless": "node tools/headless.mjs",
     "test:manager:windows": "python tests/windows-manager-integration.py",
