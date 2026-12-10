@@ -4,6 +4,11 @@ import {resolve} from 'node:path';
 
 // Keep the fetched commit pinned while dependencies are built and PG is stopped.
 // Git owns all tracked files (including deletions, permissions and .git metadata).
+function canonicalPath(target) {
+  const resolved = (realpathSync.native ?? realpathSync)(target);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
 export function planGitUpdate(root, env) {
   function run(args, hint, {binary = false, optional = false} = {}) {
     const result = spawnSync('git', ['-C',root,...args], {
@@ -25,7 +30,7 @@ export function planGitUpdate(root, env) {
   const currentBranch = () => run(['symbolic-ref','--quiet','HEAD'], '当前是分离 HEAD，请先切换到要更新的分支。');
   const head = () => run(['rev-parse','--verify','HEAD^{commit}'], '无法读取当前 Git 提交。');
   const top = run(['rev-parse','--show-toplevel'], '无法识别安装目录的 Git 工作区。');
-  if (realpathSync(top) !== root) throw Error('Git 工作区根目录与安装目录不一致。请在克隆的安装目录运行菜单。');
+  if (canonicalPath(top) !== canonicalPath(root)) throw Error('Git 工作区根目录与安装目录不一致。请在克隆的安装目录运行菜单。');
   clean();
   const branch = currentBranch(), previous = head();
   const tracking = run(['for-each-ref','--format=%(refname)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)',branch], '无法读取当前分支的上游。')

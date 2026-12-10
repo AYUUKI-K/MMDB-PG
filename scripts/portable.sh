@@ -58,9 +58,20 @@ script_page() {
   printf '请使用装有油猴的浏览器打开上面的地址，在浏览器中确认更新后刷新 AI Studio。\n'
   printf '若停在油猴官网中转页，返回菜单选 更多 → 8 备用安装网页脚本。\n'
 }
+configured_source() {
+  local file="${MMDB_SOURCE_URL_FILE:-}" value=''
+  if [ -n "$file" ] && [ -f "$file" ]; then
+    IFS= read -r value < "$file" || true
+    value=${value%$'\r'}
+    [ -z "$value" ] || printf '%s' "$value"
+  fi
+}
 update_page() {
   printf '更新全部：下载源码 → 保留配置与凭证并重启 PG → 检查当前执行后端。\n'
-  run_action update || return 1
+  local source
+  source=$(configured_source)
+  if [ -n "$source" ]; then run_action update "$source" || return 1
+  else run_action update || return 1; fi
   script_page prepared
 }
 start_page() {

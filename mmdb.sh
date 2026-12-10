@@ -516,8 +516,11 @@ main() {
   local action="${1:-menu}"; [ "$#" -eq 0 ] || shift
   if [ -f "$APP/runtime-manager/src/portal.mjs" ] && [ -f "$APP/scripts/portable.sh" ]; then
     case "$action" in
-      menu) exec bash "$APP/scripts/portable.sh";;
-      update|install|update-all) exec bash "$APP/scripts/portable.sh" update "${1:-source}";;
+      menu) MMDB_SOURCE_URL_FILE="$STATE/source-url" exec bash "$APP/scripts/portable.sh";;
+      update|install|update-all)
+        local target="${1:-}"
+        if [ -z "$target" ] && [ -f "$STATE/source-url" ]; then IFS= read -r target < "$STATE/source-url" || true; target=${target%$'\r'}; fi
+        exec bash "$APP/scripts/portable.sh" update "${target:-source}";;
       stop|restart|status|script) exec bash "$APP/scripts/portable.sh" "$action";;
     esac
   fi
@@ -536,7 +539,7 @@ main() {
     menu)
       trap ':' INT
       while true; do
-        if [ -f "$APP/runtime-manager/src/portal.mjs" ] && [ -f "$APP/scripts/portable.sh" ]; then exec bash "$APP/scripts/portable.sh"; fi
+        if [ -f "$APP/runtime-manager/src/portal.mjs" ] && [ -f "$APP/scripts/portable.sh" ]; then MMDB_SOURCE_URL_FILE="$STATE/source-url" exec bash "$APP/scripts/portable.sh"; fi
         local menu_version='尚未安装'
         if [ -f "$APP/package.json" ]; then menu_version=$(node -p '"v"+JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").replace(/^\uFEFF/,"")).version' "$APP/package.json") || menu_version='版本未知'; fi
         show_menu "$menu_version"
