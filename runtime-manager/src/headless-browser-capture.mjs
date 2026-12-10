@@ -2,7 +2,7 @@ import {randomBytes,createHmac} from 'node:crypto';
 import {readFileSync,writeFileSync,lstatSync} from 'node:fs';
 import {join} from 'node:path';
 import {privateDirectory} from './headless-runtime.mjs';
-import {EXTENSION_ID,hex,localOrigin,ticketText} from '../browser-extension/protocol.mjs';
+import {EXTENSION_ID,hex,localOrigin,ticketText} from '../../browser-extension/protocol.mjs';
 
 const secret=()=>randomBytes(32).toString('hex');
 export function loadCaptureIdentity(root){

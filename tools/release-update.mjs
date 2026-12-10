@@ -3,7 +3,6 @@ import {join,resolve,relative,isAbsolute,dirname} from 'node:path';
 import {inflateRawSync} from 'node:zlib';
 import {createHash,randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
-import {COMPONENT_BUNDLE,restoreLegacyComponents} from './legacy-components.mjs';
 import {planGitUpdate} from './git-update.mjs';
 
 export const RELEASE_SOURCE='https://raw.githubusercontent.com/AYUUKI-K/MMDB-PG/main/downloads/mmdb-pg-latest.zip';
@@ -11,7 +10,7 @@ export const SOURCE_REPOSITORY='AYUUKI-K/MMDB-PG';
 export const SOURCE_ARCHIVE_URL=`https://codeload.github.com/${SOURCE_REPOSITORY}/zip/refs/heads/main`;
 export const SOURCE_RECEIPT='.source-revision.json';
 const githubHeaders={'User-Agent':'MMDB-Updater','Cache-Control':'no-cache'};
-const files=new Set('package.json package-lock.json README.md LICENSE .gitignore .gitattributes build.mjs launch.mjs server.mjs lan-gateway.mjs lan-config.example.json MMDB.cmd MMDB.ps1 mmdb.sh mmdb-manager.ps1 Start.cmd Start.ps1 Start-LAN.cmd Start-LAN.ps1 Stop.cmd Stop.ps1 Stop-LAN.cmd Stop-LAN.ps1 start.sh start-lan.sh'.split(' '));
+const files=new Set('package.json package-lock.json README.md LICENSE .gitignore .gitattributes build.mjs launch.mjs server.mjs lan-gateway.mjs lan-config.example.json MMDB.cmd MMDB.ps1 mmdb.sh mmdb-manager.ps1'.split(' '));
 const directories=new Set(['src','scripts','tools','tests','docs','licenses','dist','browser-extension','runtime-manager']);
 const required=['package.json','package-lock.json','build.mjs','launch.mjs','server.mjs','tools/portable-manager.mjs'];
 const json=file=>JSON.parse(readFileSync(file,'utf8').replace(/^\uFEFF/,''));
@@ -161,7 +160,6 @@ export async function updatePortable({root,env=process.env,source='source',statu
     if(comparison<0)throw Error(`发布版本 ${manifest.version} 早于本地 ${before.version}，已拒绝降级。`);
     if(comparison===0&&!snapshot){console.log(`程序已是 ${before.version}，继续检查当前执行后端。`);return await prepareScript();}
     console.log(`版本 ${before.version} → ${manifest.version}；正在准备依赖。`);
-    if(existsSync(join(next,COMPONENT_BUNDLE)))restoreLegacyComponents(next);
     prepareApp(next,env);
     // Update only public project entries. Local manager.config.json and .runtime
     // remain in place instead of being moved into a program backup.

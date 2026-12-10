@@ -100,7 +100,7 @@ function Get-SourceRevision([string]$ZipPath) {
 function Test-SourceFile([string]$Name) {
     if($Name -match '^runtime-manager/' -and ($Name -match '(^|/)\.|/manager.config.json$|/node_modules/')) { return $false }
     if($Name -match '^(src|scripts|tools|tests|docs|licenses|dist|runtime-manager|browser-extension)/') { return $true }
-    return $Name -cin @('package.json','package-lock.json','README.md','LICENSE','.gitignore','.gitattributes','build.mjs','launch.mjs','server.mjs','lan-gateway.mjs','lan-config.example.json','MMDB.cmd','MMDB.ps1','mmdb.sh','mmdb-manager.ps1','Start.cmd','Start.ps1','Start-LAN.cmd','Start-LAN.ps1','Stop.cmd','Stop.ps1','Stop-LAN.cmd','Stop-LAN.ps1','start.sh','start-lan.sh')
+    return $Name -cin @('package.json','package-lock.json','README.md','LICENSE','.gitignore','.gitattributes','build.mjs','launch.mjs','server.mjs','lan-gateway.mjs','lan-config.example.json','MMDB.cmd','MMDB.ps1','mmdb.sh','mmdb-manager.ps1')
 }
 function Install-Relay([string]$Source) {
     Require-Runtime

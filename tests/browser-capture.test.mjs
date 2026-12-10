@@ -4,8 +4,8 @@ import {createHash} from 'node:crypto';
 import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {createBrowserCapture,loadCaptureIdentity} from '../src/server/headless-browser-capture.mjs';
-import {createHeadlessManager} from '../src/server/headless-manager.mjs';
+import {createBrowserCapture,loadCaptureIdentity} from '../runtime-manager/src/headless-browser-capture.mjs';
+import {createHeadlessManager} from '../runtime-manager/src/headless-manager.mjs';
 import {createCaptureClient,verifyTicket,cookieHeader} from '../browser-extension/capture.mjs';
 import {EXTENSION_ID,EXTENSION_ORIGIN,COOKIE_URL} from '../browser-extension/protocol.mjs';
 

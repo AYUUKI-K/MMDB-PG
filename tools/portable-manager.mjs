@@ -8,8 +8,6 @@ import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {randomUUID} from 'node:crypto';
 import {dataDirectoryFor} from './manager-paths.mjs';
-import {restoreLegacyComponents} from './legacy-components.mjs';
-restoreLegacyComponents();
 
 export const NODE_DOWNLOAD='https://nodejs.org/en/download';
 // Small allowlisted summary, safe to show before every menu without leaking config.
@@ -213,7 +211,7 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
         if(fetchRuntimeStatus)info.runtime=await fetchRuntimeStatus();
         else{
           const {readRuntimeSettings,runtimeAdmin}=await import('../src/server/headless-runtime.mjs');
-          const {createAccountPool}=await import('../src/server/headless-pool.mjs');
+          const {createAccountPool}=await import('../runtime-manager/src/headless-pool.mjs');
           info.runtime=await createAccountPool({root:dataDirectoryFor(root),admin:runtimeAdmin(readRuntimeSettings(dataDirectoryFor(root)))}).summary();
         }
       }catch{info.runtime={online:false,ready:false};}

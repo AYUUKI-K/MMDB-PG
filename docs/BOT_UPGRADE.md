@@ -13,27 +13,23 @@ npm test
 npm run package -- --tracked-only --update-latest
 npm run test:package
 npm run test:update
-python tests/legacy-menu-upgrade.py
 python tools/package-manager.py
 ```
 
-同时发布两条更新渠道：
+发布包渠道：
 
 | 用户入口 | 读取哪里 | 维护者要发布什么 |
 | --- | --- | --- |
-| 新版菜单“2 更新全部” | GitHub `main` 源码 ZIP，以同一包内提交号辨别更新 | 推送完整源码，包含 `runtime-manager/`、`browser-extension/` 和新服务端模块 |
-| 旧版菜单、旧固定管理器、手动 ZIP 更新 | `downloads/mmdb-pg-latest.zip` 及 `.sha256` | 必须把最新 ZIP 与校验和一起提交，不能只推源码 |
-| 手动下载 | Release 附件或本地提供的 universal ZIP | `artifacts/mmdb-pg-1.20.1-universal.zip` 及校验和 |
+| 菜单“2 更新全部” | GitHub `main` 源码 ZIP，以同一包内提交号辨别更新 | 推送完整源码，包含 `runtime-manager/`、`browser-extension/` 和新服务端模块 |
+| 手动下载 / 本地更新 | Release 附件或本地提供的 universal ZIP | `artifacts/mmdb-pg-x.y.z-universal.zip` 及校验和 |
 
 不要单独发送 `server.mjs` 或只发送 `Manager.cmd`；两者依赖完整源码目录。完整 MMDB 包已经包含独立管理项目，普通 MMDB 用户无需另下载 manager ZIP。使用 `--tracked-only` 前先将本次新增公开源码加入 Git 暂存区，避免把未跟踪的个人草稿打包。
-
-`downloads/mmdb-pg-latest.zip` 是兼容旧菜单的完整更新包：新组件以经过校验的公开文件数据保存在 `tools/legacy-components.json`，由新版入口在本地恢复。这样 1.7.16 / 1.18.x 的目录白名单不会漏装或拒绝新目录；无需第二次下载或再次更新菜单。universal ZIP 直接包含展开后的组件，因此两个 ZIP 的 SHA-256 不同，各自使用配套校验和。构建会同步生成兼容数据，禁止手工修改其中的源码副本。
 
 本地完成检查后，可按以下方式提交；先核对暂存列表再推送：
 
 ```sh
 git add -u
-git add runtime-manager browser-extension src/server tests tools docs/HEADLESS.md docs/BOT_UPGRADE.md downloads
+git add runtime-manager browser-extension src/server tests tools docs/HEADLESS.md docs/BOT_UPGRADE.md
 git diff --cached --stat
 git diff --cached --name-only
 git commit -m "feat: add standalone diagnostics and image input for bots"

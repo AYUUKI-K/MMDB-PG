@@ -128,21 +128,18 @@ Windows 完整解压后双击 `MMDB.cmd`；Linux / Termux 执行 `bash mmdb.sh`�
 
 解压安装的更新直接从 GitHub 官方 codeload 下载 main 源码 ZIP，从包内识别提交；不调用 GitHub REST API，不要求安装 Git 或配置访问令牌。获取源码或构建失败时原程序保持运行；替换前检查活动请求。便携版在 `.updates` 中保留旧程序，替换或新版启动失败时尝试恢复；配置和个人文件保留；安装提交记录在 .source-revision.json，相同提交不重复替换，不同提交即使版本号相同也会更新程序。Git 克隆安装从当前分支的远程上游快进更新。工作区有改动时，菜单会列出文件并暂停；已暂存的改动和未跟踪文件也会列出。分支已分叉或有上游没有的本地提交时，先处理分支差异。2.0.12 及更早的克隆安装需先在安装目录执行一次 `git pull --ff-only`，重开菜单选 2 生效。选 3 只安装本目录提供的脚本，不拉取新版程序。
 
-Windows 缺少 Node.js 时选「更多 → 修复与依赖」，由菜单下载并校验官方 LTS 安装器，再由用户完成安装向导。项目依赖满足版本时跳过下载。切换局域网模式前先选「更多 → 停止后台」 停止后台；结果页按回车返回。详见 [PORTABLE_README.txt](PORTABLE_README.txt)。
+Windows 缺少 Node.js 时选「更多 → 修复与依赖」，由菜单下载并校验官方 LTS 安装器，再由用户完成安装向导。项目依赖满足版本时跳过下载。切换局域网模式前先选「更多 → 停止后台」 停止后台；结果页按回车返回。
 
-## 兼容的前台启动入口
+## 前台调试启动入口
 
-日常优先使用上面的数字菜单。下表是保留的前台入口：先完整解压，首次安装依赖 ws 需要联网；这些入口不负责自动打开浏览器脚本安装页。
+日常优先使用上面的数字菜单（`MMDB.cmd` / `bash mmdb.sh`）。若需在前台终端直接运行（首次安装依赖 `ws` 需要联网；保持窗口运行，Ctrl+C 停止）：
 
-| 平台 | 本机酒馆 | 手机连接此设备 |
-| --- | --- | --- |
-| Windows | 双击 Start.cmd | 双击 Start-LAN.cmd |
-| Linux | bash start.sh | bash start-lan.sh |
-| Termux | bash start.sh | bash start-lan.sh |
+| 用途 | 命令 |
+| --- | --- |
+| 前台启动（含本机与局域网入口） | `npm start` |
+| 显式启用局域网兼容参数 | `npm run start:lan` |
 
-Linux 先安装 Node.js 22+ 和 npm；Termux 执行 `pkg install nodejs-lts npm`。Termux 将项目放在其主目录（例如 ~/mmdb-pg），避免在 Android 共享存储里安装 node_modules。手机浏览器必须支持用户脚本，并保持 AI Studio 页面运行；系统后台冻结会影响生成。
-
-启动后保持窗口运行，Ctrl+C 停止。Windows 也可用 Stop.cmd；新版核心和 LAN 入口属于同一进程，Stop-LAN.cmd 同样停止整个服务。不要重复启动两种模式；改用 LAN 模式前先停止当前服务。
+Linux 先安装 Node.js 22+ 和 npm；Termux 执行 `pkg install nodejs-lts npm`。Termux 将项目放在其主目录（例如 `~/mmdb-pg`），避免在 Android 共享存储里安装 `node_modules`。手机浏览器必须支持用户脚本，并保持 AI Studio 页面运行；系统后台冻结会影响生成。不要与菜单后台同时启动多个实例。
 
 ## 安装浏览器脚本
 
@@ -328,7 +325,7 @@ LAN 网关现在保留 MMDB 的 JSON 空白保活标记，使电脑核心 → LA
 | 跨设备连接失败 | 在运行 MMDB 的设备上选 1 开启入口，选 4 查看手机酒馆地址，核对 IP、网段、端口与防火墙 |
 | 更新失败或仍是旧菜单 | 保留原目录和报错；旧固定管理器按安装说明重新下载入口，新版解压包使用自己的 MMDB.cmd |
 
-排查时提供文件 / 后台 / 脚本版本、发生时间、模型、错误码和更多 → 查看日志 的相关诊断即可。不需要公开 API 密钥、Cookie、聊天正文或整个原始网络日志。历史问题与测试结论见 [HISTORY.md](HISTORY.md) 和 [EXPERIMENTS.md](EXPERIMENTS.md)，它们不替代当前安装说明。
+排查时提供文件 / 后台 / 脚本版本、发生时间、模型、错误码和更多 → 查看日志 的相关诊断即可。不需要公开 API 密钥、Cookie、聊天正文或整个原始网络日志。实验与协议探测记录见 [EXPERIMENTS.md](EXPERIMENTS.md)。
 
 
 ## 客户端工具接口

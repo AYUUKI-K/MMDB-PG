@@ -3,8 +3,8 @@ import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
-import { createAccountPool } from './headless-pool.mjs';
-import { createRuntimeWatchdog } from './headless-watchdog.mjs';
+import { createAccountPool } from '../../runtime-manager/src/headless-pool.mjs';
+import { createRuntimeWatchdog } from '../../runtime-manager/src/headless-watchdog.mjs';
 import { ApiError } from './protocol.mjs';
 import { readConfig, saveExperimentalConfig } from './config.mjs';
 import {
@@ -29,7 +29,7 @@ import {
   ensureRuntime,
   runtimeRoot,
 } from './headless-runtime.mjs';
-import { runtimeInspector } from './headless-operations.mjs';
+import { runtimeInspector } from '../../runtime-manager/src/headless-operations.mjs';
 import { appRoot, assetRoot } from './paths.mjs';
 import { bodyJSON, fail, isAuthorized, validHost, validOrigin } from './http-helpers.mjs';
 import { attachWebSocketBridge } from './ws-bridge.mjs';

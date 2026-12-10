@@ -10,10 +10,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 # Explicit public inputs: never sweep the checkout or include runtime state.
 ROOT_FILES = '''package.json package-lock.json README.md LICENSE .gitignore .gitattributes
-build.mjs launch.mjs server.mjs lan-gateway.mjs lan-config.example.json tools/legacy-components.json
-MMDB.cmd MMDB.ps1 mmdb.sh mmdb-manager.ps1
-Start.cmd Start.ps1 Start-LAN.cmd Start-LAN.ps1
-Stop.cmd Stop.ps1 Stop-LAN.cmd Stop-LAN.ps1 start.sh start-lan.sh'''.split()
+build.mjs launch.mjs server.mjs lan-gateway.mjs lan-config.example.json
+MMDB.cmd MMDB.ps1 mmdb.sh mmdb-manager.ps1'''.split()
 SOURCE_TYPES = {
     'src': {'.js', '.mjs'},
     'scripts': {'.ps1', '.sh'},
@@ -32,7 +30,7 @@ def package_files():
                      if p.is_file() and p.suffix in suffixes
                      and not any(part.startswith('.') or part == '__pycache__'
                                  for part in p.relative_to(ROOT / folder).parts))
-    files.extend(p for p in (ROOT / 'runtime-manager').rglob('*') if p.is_file() and (p.relative_to(ROOT / 'runtime-manager').parts[0] in ['src', 'browser-extension', 'licenses', 'tests'] or p.relative_to(ROOT / 'runtime-manager').as_posix() in ['package.json', 'README.md', 'LICENSE', 'cli.mjs', 'Manager.cmd', 'start.sh', 'manager.config.example.json']))
+    files.extend(p for p in (ROOT / 'runtime-manager').rglob('*') if p.is_file() and (p.relative_to(ROOT / 'runtime-manager').parts[0] in ['src', 'licenses', 'tests'] or p.relative_to(ROOT / 'runtime-manager').as_posix() in ['package.json', 'README.md', 'LICENSE', 'cli.mjs', 'Manager.cmd', 'start.sh', 'manager.config.example.json']))
     files.extend(p for p in (ROOT / 'licenses').iterdir() if p.is_file())
     for file in files:
         if not file.is_file() or file.is_symlink():
@@ -46,8 +44,6 @@ def main():
     parser.add_argument('--portable-menu', action='store_true',
                         help='Use the portable-menu filename; contents are identical')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'artifacts')
-    parser.add_argument('--update-latest', action='store_true',
-                        help='Also replace downloads/mmdb-pg-latest.zip and its checksum')
     parser.add_argument('--tracked-only', action='store_true',
                         help='Exclude unrelated untracked drafts (stage new release sources first)')
     options = parser.parse_args()
@@ -86,17 +82,6 @@ def main():
                 assert (bundle.getinfo(name).external_attr >> 16) & 0o111
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     archive.with_suffix('.zip.sha256').write_text(f'{digest}  {archive.name}\n', encoding='ascii')
-    if options.update_latest:
-        latest = ROOT / 'downloads/mmdb-pg-latest.zip'
-        latest.parent.mkdir(parents=True, exist_ok=True)
-        # 1.18.x's ZIP updater rejects new top-level directories. The same public
-        # components travel inside tools/legacy-components.json and are restored
-        # locally by the new launcher; no second download or menu update needed.
-        compatible = [p for p in files if p.relative_to(ROOT).parts[0] not in ('runtime-manager', 'browser-extension')]
-        write_archive(latest, compatible)
-        latest_digest = hashlib.sha256(latest.read_bytes()).hexdigest()
-        latest.with_suffix('.zip.sha256').write_text(f'{latest_digest}  {latest.name}\n', encoding='ascii')
-        print(f'Compatible menu update: {latest}; SHA256 {latest_digest}')
     print(f'{archive}\n{len(files)} files; {archive.stat().st_size} bytes\nSHA256 {digest}')
 
 

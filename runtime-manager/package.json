@@ -18,7 +18,6 @@
   },
   "files": [
     "src/",
-    "browser-extension/",
     "licenses/",
     "tests/",
     "cli.mjs",

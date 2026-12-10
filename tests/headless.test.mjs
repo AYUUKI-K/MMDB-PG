@@ -14,8 +14,8 @@ import {createRelay} from '../src/server/server.mjs';
 import {WebSocket} from 'ws';
 import {readConfig} from '../src/server/config.mjs';
 import {setExecutionBackend,runtimeAdmin,initializeRuntime,readRuntimeSettings} from '../src/server/headless-runtime.mjs';
-import {runtimeInspector,assertRuntimeReady,setAccountEnabled,probeRuntime,importCredentials} from '../src/server/headless-operations.mjs';
-import {createHeadlessManager} from '../src/server/headless-manager.mjs';
+import {runtimeInspector,assertRuntimeReady,setAccountEnabled,probeRuntime,importCredentials} from '../runtime-manager/src/headless-operations.mjs';
+import {createHeadlessManager} from '../runtime-manager/src/headless-manager.mjs';
 import {verifyRuntimeArchive,runtimeRelease} from '../tools/headless-install.mjs';
 
 const key='synthetic-runtime-key-123456789';

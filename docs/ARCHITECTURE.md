@@ -39,7 +39,7 @@
 | runtime-manager/src/headless-manager.mjs | 独立模式本地 HTTP 控制服务与 API 路由 |
 | runtime-manager/src/manager-page-script.mjs | 独立控制台 HTML 模板与前端交互脚本 |
 | scripts/ | 操作系统相关菜单和前台启动、停止脚本 |
-| tools/ | 构建、扩展同步（`sync-browser-extension.mjs`）、打包、便携进程管理和诊断工具 |
+| tools/ | 构建、打包、便携进程管理和诊断工具 |
 | tests/ | 源码回归、扩展同步校验与 Windows / Unix 安装管理器测试 |
 | .github/workflows/ci.yml | GitHub Actions 跨平台（Ubuntu / Windows）自动验证流水线 |
 
@@ -60,9 +60,9 @@ mmdb-manager.ps1 和 mmdb.sh 是固定更新器的独立分发入口。现有用
 
 菜单每次展示时读取安装 manifest，显示 MEOW-FM 与文件版本；状态页区分文件、运行中的后台和浏览器脚本版本。便携 8 修复依赖，固定 8 切回本机，二者不混用。后台启动日志明确退出菜单后继续运行，前台入口仍提示保留终端、Ctrl+C 停止。状态页按实际运行模式区分本机地址与手机 LAN 地址。
 
-便携更新在 tools/release-update.mjs 中实现：GitHub 分支源码快照下载、ZIP 注释提交号解析、受限 ZIP 解包、临时构建、空闲检查、同目录程序文件替换、旧文件备份和失败恢复。不改配置与根目录个人文件；已有程序目录保持原位，递归备份并替换其中的文件，废弃文件也参与备份和回滚，避免 Windows 进程占用 scripts 等目录时整体改名失败。递归替换前拒绝本地目录链接，独立管理器的本机配置和私有数据目录仍不进入替换范围；Git 克隆安装使用当前分支跟踪的远程提交，在临时目录构建后由 Git 快进；有本地改动时列出文件并暂停。更新与其他便携管理动作共用 .manager.lock。固定更新器继续独立分发，不依赖未安装的源码模块；Windows/Unix 均直接访问官方 codeload 的 main ZIP，不调用 REST API；提交号来自同一份 ZIP 的 EOCD 注释（git archive 格式），避免分支查询与下载之间的竞态。源码快照只安装公开程序文件，忽略 downloads 和其他仓库专用文件。安装提交保存在 .source-revision.json，与程序一起备份和恢复；旧 HTTPS 发布包继续校验配套 SHA-256。
+便携更新在 tools/release-update.mjs 中实现：GitHub 分支源码快照下载、ZIP 注释提交号解析、受限 ZIP 解包、临时构建、空闲检查、同目录程序文件替换、旧文件备份和失败恢复。不改配置与根目录个人文件；已有程序目录保持原位，递归备份并替换其中的文件，废弃文件也参与备份和回滚，避免 Windows 进程占用 scripts 等目录时整体改名失败。递归替换前拒绝本地目录链接，独立管理器的本机配置和私有数据目录仍不进入替换范围；Git 克隆安装使用当前分支跟踪的远程提交，在临时目录构建后由 Git 快进；有本地改动时列出文件并暂停。更新与其他便携管理动作共用 .manager.lock。固定更新器继续独立分发，不依赖未安装的源码模块；Windows/Unix 均直接访问官方 codeload 的 main ZIP，不调用 REST API；提交号来自同一份 ZIP 的 EOCD 注释（git archive 格式），避免分支查询与下载之间的竞态。源码快照只安装公开程序文件，忽略其他仓库专用文件。安装提交保存在 .source-revision.json，与程序一起备份和恢复。
 
-1.19.0 新增 `runtime-manager/` 和 `browser-extension/`。为兼容 1.18.x 更新器固定的顶层目录白名单，构建会将这两个组件的公开文件同步写入 `tools/legacy-components.json`。旧更新器的 staging 构建仅校验数据，不能提前恢复新目录，否则仍会被旧白名单拒绝。新版 launch/server/菜单入口在原地更新结束后恢复缺失组件；新版更新器则可在 staging 阶段恢复并按正常事务更新。组件数据严格校验路径、版本和 SHA-256，锚点文件最后写入，拒绝目录链接，始终排除运行时、凭证和个人配置。旧 ZIP 渠道仅使用旧白名单可接受的顶层目录，完整组件内容仍随包携带，无额外网络下载。
+`browser-extension/` 为凭证助手扩展的唯一源码真源，`runtime-manager/` 直接引用根目录 `browser-extension/`，不再保留重复副本。
 
 脚本安装先验证实际内容、版本和占位符；单独安装脚本保持已有后台和模式。新程序启动成功后，脚本步骤失败不回滚已经运行的新程序，用户可选 3 重试。命令行 script / update（便携）/ update-all（固定）只输出安装地址，菜单负责打开浏览器。
 
@@ -76,11 +76,7 @@ config.json、lan-config.json、st-path.json、PID、源码提交记录和日志
 
 dist/ 只放可重建的 local-pg.user.js 和 preview.html。服务端的 /local-pg.user.js、/local-pg.meta.js 和 /preview 路由保持原地址。启动和测试命令都会先构建。
 
-artifacts/ 存放本地发布包。打包器只纳入明确的源码目录、文档、许可证、入口与指定生成文件；不递归打包仓库、downloads、依赖、日志或用户配置。固定时间戳、排序和换行归一化使相同源码可重复生成相同 ZIP。
-
-`browser-extension/` 为凭证助手扩展的唯一源码真源。`npm run build` 会先执行 `tools/sync-browser-extension.mjs` 将其同步至 `runtime-manager/browser-extension/`，再由 `tools/build-legacy-components.mjs` 生成 `tools/legacy-components.json`，并由 `tests/extension-sync.test.mjs` 防止两份副本漂移。
-
-downloads/ 是现有线上更新器的兼容地址。普通 npm run package 不覆盖它，只有显式 --update-latest 才更新 ZIP 和校验和。每次正式发布前应先完成测试和解包启动验证；后续可逐步迁移至 GitHub Releases 分发预打包产物以精简仓库二进制历史。
+artifacts/ 存放本地发布包。打包器只纳入明确的源码目录、文档、许可证、入口与指定生成文件；不递归打包仓库、依赖、日志或用户配置。固定时间戳、排序和换行归一化使相同源码可重复生成相同 ZIP；预打包 ZIP 通过 GitHub Releases 分发，不再向 Git 仓库提交二进制发布包。
 
 ## 验证与发布
 
@@ -103,7 +99,7 @@ Termux 安装依赖与下载前失败路径可运行 `python tests/termux-bootst
 
 正式发布同步 `package.json`、`package-lock.json`、`src/shared/version.js`；构建检查一致性。浏览器脚本有变更时必须提高版本，方便油猴识别。文档仅修订可沿用版本，但要核对其中的当前版本、菜单、配置默认值、相对链接与安装命令；历史记录保留原版本与当时测试范围。
 
-新版菜单按源码提交更新，维护者推送 main 即可供其获取。兼容旧管理器 / 手动下载时执行 `npm run package -- --update-latest`，把 `downloads/mmdb-pg-latest.zip` 和对应 `.sha256` 一起提交。ZIP 中包含当前文档和生成脚本，不含配置与聊天资料。不要将发布 ZIP 解压到源码树内。
+新版菜单按源码提交更新，维护者推送 main 即可供其获取。正式发布包通过 `npm run package` 生成于 `artifacts/` 并上传至 GitHub Releases。ZIP 中包含当前文档和生成脚本，不含配置与聊天资料。不要将发布 ZIP 解压到源码树内。
 
 仓库根入口：`npm start` / `npm run start:lan` 为前台；`MMDB.cmd` / `bash mmdb.sh` 为目录菜单。直接 `node launch.mjs` 前先构建。源码工作区不接受菜单自动覆盖；用 Git 更新并保留本地改动。
 

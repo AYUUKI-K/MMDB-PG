@@ -3,7 +3,7 @@ export { validateRuntimeConnection } from '../../runtime-manager/src/connection.
 import { randomUUID } from 'node:crypto';
 import { ApiError } from './errors.mjs';
 import { headlessRequest, headlessFrame, readRuntimeSSE } from './headless-protocol.mjs';
-import { assertRuntimeReady } from './headless-operations.mjs';
+import { assertRuntimeReady } from '../../runtime-manager/src/headless-operations.mjs';
 
 // A local executor implementing the same ownership/cancellation contract as the
 // userscript. No Google login material enters MMDB requests or diagnostics.

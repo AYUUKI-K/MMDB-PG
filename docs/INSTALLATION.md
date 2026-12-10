@@ -39,7 +39,7 @@
 
 ## Windows 便携包：首次安装
 
-1. 浏览器安装并启用 Tampermonkey。[下载最新版 ZIP](https://raw.githubusercontent.com/AYUUKI-K/MMDB-PG/main/downloads/mmdb-pg-latest.zip)，完整解压。
+1. 浏览器安装并启用 Tampermonkey。从 GitHub Releases 下载发布包（或 `git clone https://github.com/AYUUKI-K/MMDB-PG.git`），完整解压。
 2. 双击解压目录的 `MMDB.cmd`。缺少 Node.js 时选「更多 → 修复与依赖 → 安装 / 修复 Node.js」，完成官方 LTS 安装向导；菜单会重新检测。保留 npm 组件，需要 Node.js 22+。
 3. 选 **3**。菜单安装缺少的项目依赖、启动后台、验证脚本内容并尝试打开安装页。
 4. 在油猴中确认安装 **MMDB 本地桥**，打开 [AI Studio Playground](https://aistudio.google.com/prompts/new_chat)，登录后点 Meow。等面板显示本地连接成功及 Google 就绪。
@@ -72,19 +72,9 @@ mmdb
 
 如果你手动下载 ZIP 并在解压目录运行 `bash mmdb.sh`，打开的是**便携菜单**，需自行准备 Node.js 与 npm。它不会把这份解压目录变成固定安装。
 
-### Termux 重启后提示「无法确认进程状态」
+### Termux 异常恢复与前台调试
 
-1.20.0 的更多 → 连接地址与状态 和 12 都报这个错时，旧菜单可能卡在上一次启动留下的 `runtime.pid`。如果菜单 2 也报同样的错，先选 **0** 退出菜单。固定安装在 Termux 运行以下命令，修复启动器后继续更新到新版：
-
-```sh
-curl -fL https://raw.githubusercontent.com/AYUUKI-K/MMDB-PG/main/downloads/mmdb-termux-update-1.20.0.sh -o "$HOME/mmdb-termux-update.sh" &&
-bash "$HOME/mmdb-termux-update.sh" &&
-mmdb update
-```
-
-更新完成后输入 `mmdb`，选 **4「连接地址与使用说明」**核对文件版本和后台版本。网页模式可选 **3** 在油猴确认脚本更新，然后刷新 AI Studio。
-
-如果暂时无法下载更新，可用以下命令从前台启动。便携安装把 `$HOME/mmdb-pg` 换成自己的解压目录。
+若旧版 `mmdb` 菜单卡在进程状态检查或无法更新，先选 **0** 退出菜单。需要重新安装或更新固定管理器时，可重新执行上方首次安装命令获取最新 `mmdb.sh`；或使用以下命令从前台启动：
 
 ```sh
 cd "$HOME/mmdb-pg" && node launch.mjs
@@ -201,32 +191,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\mmdb-manager.ps1
 
 首次选 1，程序安装到 `%LOCALAPPDATA%\MMDB-PG\app`。以后双击 `%LOCALAPPDATA%\MMDB-PG\manager\MMDB.cmd`，可给这个入口创建快捷方式。安装后所有维护项统一放在「更多」。
 
-迁移前停止旧服务。首次安装会从安装器旁边的旧包目录复制配置和诊断日志，其他位置不会自动搜索；请从原目录手动迁移需要的 `config.json`、`lan-config.json`、`st-path.json`。旧 `Start.cmd` 保留兼容，但不要与管理器后台重复启动。
+迁移前停止旧服务。首次安装会从安装器旁边的旧包目录复制配置和诊断日志，其他位置不会自动搜索；请从原目录手动迁移需要的 `config.json`、`lan-config.json`、`st-path.json`。不要在多个目录同时启动后台。
 
-正常选 2 也会更新固定管理入口，退出菜单再打开后载入新代码。如果旧固定管理器无法完成更新，Windows 可在新版解压包里重新执行上述命令；Unix 可重新执行首次安装的 curl 命令。特别是 1.7.6 遇到“检查源码失败 HTTP 403”的旧菜单，需要先更新管理器，再选 2。配置保留；不再迁移已停用的 `accounts.json`。
+正常选 2 也会更新固定管理入口，退出菜单再打开后载入新代码。如果旧固定管理器无法完成更新，Windows 可在新版解压包里重新执行上述命令；Unix 可重新执行首次安装的 curl 命令。配置保留；不再迁移已停用的 `accounts.json`。
 
-## 下载失败与手动更新
-
-### Windows 更新提示「无法确认进程状态」
-
-1.18.x 等旧菜单会先用 Node 检查 `runtime.pid` 保存的进程号。Windows 权限不足、重启后进程号被其他受保护程序复用时，这一步可能直接报「无法确认进程状态，未操作任何进程」，还没有开始下载或更新。
-
-1. 退出所有 MMDB 菜单，下载[Windows 更新修复补丁 ZIP](https://raw.githubusercontent.com/AYUUKI-K/MMDB-PG/main/downloads/mmdb-windows-update-hotfix.zip)（[SHA-256](https://raw.githubusercontent.com/AYUUKI-K/MMDB-PG/main/downloads/mmdb-windows-update-hotfix.zip.sha256)）。
-2. 解压到原安装根目录，即原 `MMDB.cmd` 所在目录，确认覆盖补丁内的 `tools` 文件；不要另建一层目录。
-3. 双击补丁里的 `Repair-Update.cmd`。它会检查配置中的本机端口；仅在端口空闲时将旧 `runtime.pid` 移到 `.updates/runtime-pid-….txt` 备份，不结束任何进程，不更改配置或凭证。此步骤无需 npm 依赖或联网。
-4. 看到修复完成后，重新打开原 `MMDB.cmd`，选择 **2 更新全部**，再在浏览器确认脚本更新。
-
-如果修复提示端口仍被占用，先结束生成并从原启动窗口停止后台，再运行修复；不要直接删除进程记录或结束所有 `node.exe`。补丁同时包含新版更新器及 1.18.x 缺少的兼容模块，避免修复进程记录后又卡在模块缺失或目录占用上。补丁不是完整发布包，不能作为 `update` 命令的 ZIP 参数。
+## 手动更新与故障排查
 
 ### Windows 更新提示目录占用
 
-Windows 旧版更新若提示 `EPERM` / `EBUSY`，并显示将 `scripts` 等程序目录改名为 `.updates/backup-…` 失败，可能是终端或其他进程仍占用该目录。若同时显示“已恢复原程序”，此次更新已回滚，配置和凭证仍在原位置。先退出菜单，关闭工作目录位于安装目录内的其他终端，再从安装根目录重新打开 `MMDB.cmd` 重试。
-
-2.0.1 更新器保留已有程序目录，逐文件备份和替换，避免目录占用造成更新失败；废弃程序文件也会备份，失败时一并恢复。旧更新器重试无效时，下载上方修复补丁，退出菜单，解压到原安装根目录，覆盖 `tools/release-update.mjs` 和 `tools/legacy-components.mjs`，再重新打开菜单选 2。仅目录占用报错无需运行 `Repair-Update.cmd`；配置和凭证保留。仅重新下载新版更新包不会先替换正在执行的旧更新器。
+Windows 更新若提示 `EPERM` / `EBUSY`，可能是终端或其他进程仍占用程序目录。若同时显示“已恢复原程序”，此次更新已回滚，配置和凭证仍在原位置。先退出菜单，关闭工作目录位于安装目录内的其他终端，再从安装根目录重新打开 `MMDB.cmd` 重试。
 
 ### 手动指定完整发布包
 
-先保留原安装。旧管理器和手动下载仍可使用[完整发布 ZIP](https://raw.githubusercontent.com/AYUUKI-K/MMDB-PG/main/downloads/mmdb-pg-latest.zip)。不要把 GitHub 源码 ZIP 当作手动发布 ZIP 传给兼容安装器。
+先保留原安装。手动下载可使用 GitHub Releases 提供的 `mmdb-pg-x.y.z-universal.zip`。不要把 GitHub 源码 ZIP 当作手动发布 ZIP 传给固定安装器。
 
 便携目录中执行：
 
@@ -247,7 +224,7 @@ mmdb update "/完整发布ZIP路径"
 mmdb
 ```
 
-Termux 需要读取共享下载目录时先运行 `termux-setup-storage`。命令 `mmdb update local` 会寻找常用下载目录中版本最高的 `mmdb-pg-x.x.x-universal.zip`；固定名 `mmdb-pg-latest.zip` 请直接传完整路径。Git 克隆安装直接选菜单 2 更新当前分支；指定 ZIP 的更新方式仅用于解压安装。
+Termux 需要读取共享下载目录时先运行 `termux-setup-storage`。命令 `mmdb update local` 会寻找常用下载目录中版本最高的 `mmdb-pg-x.x.x-universal.zip`。Git 克隆安装直接选菜单 2 更新当前分支；指定 ZIP 的更新方式仅用于解压安装。
 
 Unix 旧自定义源可用 `mmdb source clear` 恢复默认来源。自定义 HTTPS 发布 ZIP 需配套同址加 `.sha256` 的校验文件。来源中的构建程序会在本机执行，请使用可信地址。
 

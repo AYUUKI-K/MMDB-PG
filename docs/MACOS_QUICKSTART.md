@@ -25,7 +25,7 @@ npm -v
 
 ## 2. 下载反代
 
-[点击下载 MMDB-PG ZIP 安装包](https://raw.githubusercontent.com/AYUUKI-K/MMDB-PG/main/downloads/mmdb-pg-latest.zip)
+从 GitHub Releases 下载最新 `mmdb-pg-x.x.x-universal.zip`（或执行 `git clone https://github.com/AYUUKI-K/MMDB-PG.git ~/mmdb-pg`）。
 
 1. 下载后双击 ZIP，完整解压。
 2. 找到里面**包含 `mmdb.sh`、`package.json`、`tools` 等文件和文件夹的 `mmdb-pg` 文件夹**。

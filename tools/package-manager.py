@@ -6,7 +6,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / 'runtime-manager'
-PUBLIC_DIRS = {'src', 'browser-extension', 'licenses', 'tests'}
+PUBLIC_DIRS = {'src', 'licenses', 'tests'}
 PUBLIC_FILES = {'package.json', 'README.md', 'LICENSE', 'cli.mjs', 'Manager.cmd',
                 'start.sh', 'manager.config.example.json'}
 

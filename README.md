@@ -4,8 +4,6 @@
 
 把已登录的 Google AI Studio Playground 连接到酒馆或兼容 OpenAI 的客户端。当前源码版本 **2.0.14**，支持 Windows、Linux 和 Android Termux，需要 Node.js 22+、npm，以及支持用户脚本的浏览器。
 
-Windows 旧版更新提示「无法确认进程状态」或 `EPERM` / `EBUSY` 目录改名失败时，可先应用[更新器修复补丁](https://raw.githubusercontent.com/AYUUKI-K/MMDB-PG/main/downloads/mmdb-windows-update-hotfix.zip)，再在原菜单选 2；[操作步骤](docs/INSTALLATION.md#下载失败与手动更新)。
-
 **菜单 1 同时启动本机和局域网入口。** 本机默认填 `http://127.0.0.1:8765/v1`。同一局域网的其他设备填菜单显示的「手机酒馆地址」，默认端口为 8766。首次自动识别失败时，可在菜单里选地址编号，或输入运行 MMDB 的手机、平板或电脑的局域网 IPv4。连接地址会在启动成功后保存。两边的默认密钥都是 **`mmdb`**。
 
 终端顶部显示版本、后台和执行后端状态。主菜单按网页模式的常用流程排列：**1 启动 / 继续使用、2 更新全部、3 安装 / 更新网页脚本、4 连接地址与使用说明、5 更多**；**0 退出**。独立模式与账号管理合并在「更多 → 1」，日志、重启、停止和设置也在「更多」。
@@ -57,7 +55,7 @@ Windows x64 还可在账号页选择“从本机 Chrome 导入（含 OAuth 续�
 
 ## Windows：首次安装
 
-1. 浏览器安装并启用油猴（Tampermonkey）。[下载最新版 ZIP](https://raw.githubusercontent.com/AYUUKI-K/MMDB-PG/main/downloads/mmdb-pg-latest.zip)，完整解压，双击 `MMDB.cmd`。
+1. 浏览器安装并启用油猴（Tampermonkey）。从 GitHub Releases 下载发布包（或 `git clone https://github.com/AYUUKI-K/MMDB-PG.git`），完整解压后双击 `MMDB.cmd`。
 2. 选 **3「安装 / 更新网页脚本」**。缺少 Node.js 时，先到 **更多 → 修复与依赖 → 安装 / 修复 Node.js** 完成官方安装。菜单会准备依赖、启动后台并打开脚本安装页。
 3. 在油猴中确认安装 **MMDB 本地桥**。打开 [AI Studio Playground](https://aistudio.google.com/prompts/new_chat)，登录，点击面板 **Meow**，等待“本地已连接 / Google 已就绪”。Meow 会在当前标签页新建对话并发送一次问候，请先处理未发送的草稿。
 4. 酒馆选择“聊天补全 → 自定义兼容 OpenAI”，填写 `http://127.0.0.1:8765/v1`，默认密钥 `mmdb`，刷新模型列表并选模型。改过端口或密钥时，以菜单 **4「连接地址与使用说明」**及 `config.json` 为准。
@@ -142,10 +140,10 @@ npm start
 | 类别 | 文档 | 说明 |
 | --- | --- | --- |
 | 安装与迁移 | [安装、迁移与更新](docs/INSTALLATION.md) / [Mac 指南](docs/MACOS_QUICKSTART.md) | 首次安装、Termux 修复、固定管理器与迁移 |
-| 日常使用 | [使用、配置与排查](docs/USAGE.md) / [便携包快速说明](docs/PORTABLE_README.txt) | 思考强度、抗截断、客户端工具、安卓画中画与 FAQ |
+| 日常使用 | [使用、配置与排查](docs/USAGE.md) | 思考强度、抗截断、客户端工具、安卓画中画与 FAQ |
 | 独立模式 | [独立运行时与凭证管理](docs/HEADLESS.md) / [Runtime Manager](runtime-manager/README.md) / [Bot 升级指南](docs/BOT_UPGRADE.md) | 无浏览器后端、账号池、Chrome OAuth 与图像输入 |
 | 架构与开发 | [架构与维护](docs/ARCHITECTURE.md) / [第三方来源与许可](docs/THIRD_PARTY.md) / [许可证](LICENSE) | 模块拆分、协议边界、打包与 CI 规范 |
-| 历史归档 | [更新日志](docs/HISTORY.md) / [实验记录](docs/EXPERIMENTS.md) / [模型观测](docs/MODEL_OBSERVABILITY.md) / [1.5.0 评审](docs/archive/AUTHOR_REVIEW_1.5.0.txt) / [2.0.0 验证](docs/archive/RELEASE_2.0.0.md) | 历史版本演进与早期验证快照 |
+| 实验与观测 | [实验记录](docs/EXPERIMENTS.md) / [模型观测](docs/MODEL_OBSERVABILITY.md) | Playground 协议探测与模型身份核验说明 |
 
 感谢 [AIStudio2API](https://github.com/Mag1cFall/AIStudio2API)、[CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)、[agy2api](https://github.com/su-kaka/agy2api) 与其注明的 [Antigravity-gateway](https://github.com/Xeltra233/Antigravity-gateway)、[aistudio-api](https://github.com/DeconstructedCube/aistudio-api)、早期 Catiecli Executor，以及 SillyTavern、Tampermonkey、Chrome 的接口文档。各自使用范围与许可见第三方说明。
 

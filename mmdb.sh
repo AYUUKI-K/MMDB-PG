@@ -220,7 +220,7 @@ import fs from 'node:fs';const base=process.argv[2];
 const names=fs.readFileSync(base+'/entries','utf8').trim().split('\n');
 if(names.some(n=>!n.startsWith(process.argv[3])||n.includes('\\')||n.split('/').some(p=>p==='.'||p==='..')||/[\x00-\x1f]/.test(n))||new Set(names).size!==names.length)throw Error('ZIP 路径不安全或重复');
 if(/^l[rwx-]{9}\s/m.test(fs.readFileSync(base+'/details','utf8')))throw Error('ZIP 不允许包含符号链接');
-for(const n of ['package.json','package-lock.json','launch.mjs','start.sh','server.mjs'])if(!names.includes(process.argv[3]+n))throw Error('不是完整的 MMDB 启动包');
+for(const n of ['package.json','package-lock.json','launch.mjs','server.mjs'])if(!names.includes(process.argv[3]+n))throw Error('不是完整的 MMDB 启动包');
 JS
   if [ -n "$source_revision" ]; then
     printf '源码提交：%.12s\n' "$source_revision"
@@ -240,7 +240,7 @@ JS
     node --input-type=module - "$next" <<'JS'
 import fs from 'node:fs';import path from 'node:path';
 const root=fs.realpathSync(process.argv[2]);
-const keep=new Set('src scripts tools tests docs licenses dist runtime-manager browser-extension package.json package-lock.json README.md LICENSE .gitignore .gitattributes build.mjs launch.mjs server.mjs lan-gateway.mjs lan-config.example.json MMDB.cmd MMDB.ps1 mmdb.sh mmdb-manager.ps1 Start.cmd Start.ps1 Start-LAN.cmd Start-LAN.ps1 Stop.cmd Stop.ps1 Stop-LAN.cmd Stop-LAN.ps1 start.sh start-lan.sh'.split(' '));
+const keep=new Set('src scripts tools tests docs licenses dist runtime-manager browser-extension package.json package-lock.json README.md LICENSE .gitignore .gitattributes build.mjs launch.mjs server.mjs lan-gateway.mjs lan-config.example.json MMDB.cmd MMDB.ps1 mmdb.sh mmdb-manager.ps1'.split(' '));
 for(const name of fs.readdirSync(root))if(!keep.has(name)){
   const target=path.resolve(root,name);if(path.dirname(target)!==root)throw Error('源码过滤路径无效');
   fs.rmSync(target,{recursive:true,force:true});

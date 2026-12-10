@@ -10,7 +10,7 @@ import {
   assertRuntimeReady,
 } from './headless-operations.mjs';
 import { createBrowserCapture } from './headless-browser-capture.mjs';
-import { EXTENSION_ORIGIN } from '../browser-extension/protocol.mjs';
+import { EXTENSION_ORIGIN } from '../../browser-extension/protocol.mjs';
 import { diagnosticsHTML } from './diagnostics-page.mjs';
 import { chromeEmail } from './chrome-oauth.mjs';
 import { renderManagerPage } from './manager-page-script.mjs';
@@ -106,7 +106,7 @@ export async function createHeadlessManager({
     if (req.url === '/api/browser/info') {
       json(res, 200, {
         ...capture.info(),
-        extensionPath: fileURLToPath(new URL('../browser-extension/', import.meta.url)),
+        extensionPath: fileURLToPath(new URL('../../browser-extension/', import.meta.url)),
       });
       return true;
     }

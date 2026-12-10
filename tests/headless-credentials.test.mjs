@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,readdirSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createCredentialImporter,credentialState} from '../src/server/headless-credentials.mjs';
+import {createCredentialImporter,credentialState} from '../runtime-manager/src/headless-credentials.mjs';
 import {runtimeAdmin} from '../src/server/headless-runtime.mjs';
 
 const duplicate=id=>Object.assign(Error('sanitized conflict'),{code:'account_exists',accountId:id});

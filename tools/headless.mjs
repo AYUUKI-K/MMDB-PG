@@ -3,9 +3,9 @@ import {pathToFileURL} from 'node:url';
 import {runtimeRoot,readRuntimeSettings,runtimeAdmin,ensureRuntime,setExecutionBackend} from '../src/server/headless-runtime.mjs';
 import {installRuntime} from './headless-install.mjs';
 import {readConfig} from '../src/server/config.mjs';
-import {probeRuntime} from '../src/server/headless-operations.mjs';
-import {createCredentialImporter} from '../src/server/headless-credentials.mjs';
-import {createAccountPool} from '../src/server/headless-pool.mjs';
+import {probeRuntime} from '../runtime-manager/src/headless-operations.mjs';
+import {createCredentialImporter} from '../runtime-manager/src/headless-credentials.mjs';
+import {createAccountPool} from '../runtime-manager/src/headless-pool.mjs';
 const mask=value=>String(value??'').replace(/^(.).*(@.*)$/,'$1***$2');
 export async function main(args=process.argv.slice(2)){
   const [action,...rest]=args,root=runtimeRoot();
@@ -13,7 +13,7 @@ export async function main(args=process.argv.slice(2)){
   if(action==='enable'||action==='disable'){readConfig();if(action==='enable')readRuntimeSettings(root);setExecutionBackend(action==='enable'?'headless':'browser');console.log(`已选择${action==='enable'?'独立运行时':'浏览器'}后端，重启 PG 后生效。`);return;}
   if(action==='start'){const {admin}=await ensureRuntime(root);console.log(JSON.stringify(await admin('/api/status')));return;}
   if(action==='manage-url'){const {ensureManager}=await import('./headless-portal.mjs');console.log((await ensureManager(root)).url);return;}
-  if(action==='manage'){const {createHeadlessManager}=await import('../src/server/headless-manager.mjs');const {createBrowserCapture,loadCaptureIdentity}=await import('../src/server/headless-browser-capture.mjs');const {admin,settings}=await ensureRuntime(root);const pool=createAccountPool({root,admin,recover:()=>ensureRuntime(root)}),importer=createCredentialImporter({root,admin});const panel=await createHeadlessManager({admin,settings,pool,capture:createBrowserCapture({identity:loadCaptureIdentity(root)}),importAccount:(...args)=>pool.exclusive(()=>importer(...args))});console.log(`本地账号管理：${panel.url}\n保留此终端；Ctrl+C 关闭管理页服务。`);for(const signal of ['SIGINT','SIGTERM'])process.once(signal,panel.close);return;}
+  if(action==='manage'){const {createHeadlessManager}=await import('../runtime-manager/src/headless-manager.mjs');const {createBrowserCapture,loadCaptureIdentity}=await import('../runtime-manager/src/headless-browser-capture.mjs');const {admin,settings}=await ensureRuntime(root);const pool=createAccountPool({root,admin,recover:()=>ensureRuntime(root)}),importer=createCredentialImporter({root,admin});const panel=await createHeadlessManager({admin,settings,pool,capture:createBrowserCapture({identity:loadCaptureIdentity(root)}),importAccount:(...args)=>pool.exclusive(()=>importer(...args))});console.log(`本地账号管理：${panel.url}\n保留此终端；Ctrl+C 关闭管理页服务。`);for(const signal of ['SIGINT','SIGTERM'])process.once(signal,panel.close);return;}
   const settings=readRuntimeSettings(root),admin=runtimeAdmin(settings),pool=createAccountPool({root,admin,recover:()=>ensureRuntime(root)});
   if(action==='status'){console.log(JSON.stringify(await pool.summary(),null,2));return;}
   if(action==='stop'){await pool.control(false);console.log('已手动停止生成服务；自动恢复不会拉起它。');return;}

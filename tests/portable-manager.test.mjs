@@ -176,7 +176,7 @@ test('Windows menus open the verified script URL only after preparation succeeds
 
 test('Windows portable CLI propagates a failed operation and preserves a successful exit',{skip:process.platform!=='win32'},t=>{
   const root=fixture(t);mkdirSync(join(root,'scripts'));mkdirSync(join(root,'tools'));
-  for(const name of ['MMDB.ps1','scripts/portable.ps1','tools/portable-manager.mjs','tools/manager-paths.mjs','tools/legacy-components.mjs'])writeFileSync(join(root,name),readFileSync(new URL('../'+name,import.meta.url)));
+  for(const name of ['MMDB.ps1','scripts/portable.ps1','tools/portable-manager.mjs','tools/manager-paths.mjs'])writeFileSync(join(root,name),readFileSync(new URL('../'+name,import.meta.url)));
   for(const name of ['runtime-manager/package.json','browser-extension/manifest.json']){mkdirSync(join(root,name.split('/')[0]));writeFileSync(join(root,name),'{}');}
   const run=()=>spawnSync('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',join(root,'MMDB.ps1'),'-Action','status'],{encoding:'utf8',windowsHide:true,timeout:20000});
   const success=run();assert.equal(success.status,0,success.stdout+success.stderr);
