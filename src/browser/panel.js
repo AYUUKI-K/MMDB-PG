@@ -1,10 +1,11 @@
 // A quiet connection monitor for RP. Static markup never enters innerHTML.
-import {EXPERIMENT_DEFAULTS} from '../shared/experiments.js';
+import { EXPERIMENT_DEFAULTS } from '../shared/experiments.js';
+
 export function mountBridgePanel(actions, initial = {}) {
-  const host=document.createElement('mmdb-local-bridge');
-  const root=host.attachShadow({mode:'open'});
-  const cat=`<svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M9 17 8 7l10 6a21 21 0 0 1 7 0l8-6-1 12c5 12-2 16-12 16S4 30 9 17Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M13 23h1m12 0h1m-9 5 2 2 2-2M5 25h5m20 0h5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>`;
-  const markup=`<style>
+  const host = document.createElement('mmdb-local-bridge');
+  const root = host.attachShadow({ mode: 'open' });
+  const cat = `<svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M9 17 8 7l10 6a21 21 0 0 1 7 0l8-6-1 12c5 12-2 16-12 16S4 30 9 17Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M13 23h1m12 0h1m-9 5 2 2 2-2M5 25h5m20 0h5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+  const markup = `<style>
     :host{--panel:#f8f9fa;--ink:#292e32;--secondary:#58636d;--muted:#747f88;--line:#dee2e5;--inset:#eef0f2;--accent:#485660;--on-accent:#fff;--panel-font:"Segoe UI","Microsoft YaHei",sans-serif;--panel-radius:16px;--control-radius:8px;--panel-shadow:0 8px 32px #14191e1a;--signal:#397d56;--warn:#986321;--bad:#ae3f48;display:block;position:fixed;width:336px;max-width:calc(100% - 24px);font:14px/1.5 var(--panel-font);color:var(--ink);z-index:2147483640;color-scheme:light;pointer-events:none;text-align:left;-webkit-font-smoothing:antialiased}
     :host([theme=dark]){--panel:#292e32;--ink:#e2e7e9;--secondary:#a2afb8;--muted:#a2afb8;--line:#485159;--inset:#24292d;--accent:#c1cbd2;--on-accent:#252b30;--signal:#9bccac;--warn:#e6be7d;--bad:#f1a1a6;color-scheme:dark}
     *{box-sizing:border-box}[hidden]{display:none!important}button,input{font:inherit}button{cursor:pointer;min-height:44px;border:1px solid var(--line);border-radius:var(--control-radius);background:transparent;color:var(--ink);padding:8px 12px;touch-action:manipulation}button:hover{background:var(--inset)}button:active{transform:translateY(1px)}button:disabled{cursor:not-allowed;opacity:.5}button:focus-visible,input:focus-visible,summary:focus-visible,header:focus-visible{outline:2px solid var(--accent);outline-offset:3px}svg{display:block}
@@ -57,222 +58,787 @@ export function mountBridgePanel(actions, initial = {}) {
     <footer class="footer"><small>v${MMDB_VERSION}</small><div class="row"><button class="quiet" id="move">移位</button><button class="quiet" id="wake" title="防止屏幕熄灭；后台运行请使用连接设置中的后台保活" aria-pressed="false">常亮 关</button><button class="quiet" id="theme">深色</button></div></footer>
   </article>
   <button class="compact" id="unfold" aria-label="展开喵喵电波面板" title="点击展开，拖动移动位置" aria-expanded="false" hidden>${cat}<span class="compact-copy"><strong>喵喵电波</strong><span class="compact-status"><i class="dot" aria-hidden="true"></i><span id="compactText">待激活</span></span></span></button>`;
-  const styleEnd=markup.indexOf('</style>');
-  const style=document.createElement('style');style.textContent=markup.slice(markup.indexOf('>')+1,styleEnd);root.append(style);
-  const stack=[root],voidTags=new Set(['input','br']);
-  for(const token of markup.slice(styleEnd+8).match(/<[^>]+>|[^<]+/g)??[]){
-    if(!token.startsWith('<')){stack.at(-1).append(document.createTextNode(token));continue;}
-    if(token.startsWith('</')){stack.pop();continue;}
-    const match=/^<([\w-]+)([\s\S]*?)\/?\s*>$/.exec(token);if(!match)continue;
-    const tag=match[1],parent=stack.at(-1);
-    const node=tag==='svg'||parent.namespaceURI==='http://www.w3.org/2000/svg'?document.createElementNS('http://www.w3.org/2000/svg',tag):document.createElement(tag);
-    for(const attribute of match[2].matchAll(/([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))?/g)){
-      if(!attribute[1].startsWith('on'))node.setAttribute(attribute[1],attribute[2]??attribute[3]??attribute[4]??'');
+
+  const styleEnd = markup.indexOf('</style>');
+  const style = document.createElement('style');
+  style.textContent = markup.slice(markup.indexOf('>') + 1, styleEnd);
+  root.append(style);
+
+  const stack = [root];
+  const voidTags = new Set(['input', 'br']);
+  for (const token of markup.slice(styleEnd + 8).match(/<[^>]+>|[^<]+/g) ?? []) {
+    if (!token.startsWith('<')) {
+      stack.at(-1).append(document.createTextNode(token));
+      continue;
     }
-    parent.append(node);if(!voidTags.has(tag)&&!token.endsWith('/>'))stack.push(node);
+    if (token.startsWith('</')) {
+      stack.pop();
+      continue;
+    }
+    const match = /^<([\w-]+)([\s\S]*?)\/?\s*>$/.exec(token);
+    if (!match) continue;
+    const tag = match[1];
+    const parent = stack.at(-1);
+    const node =
+      tag === 'svg' || parent.namespaceURI === 'http://www.w3.org/2000/svg'
+        ? document.createElementNS('http://www.w3.org/2000/svg', tag)
+        : document.createElement(tag);
+    for (const attribute of match[2].matchAll(
+      /([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))?/g
+    )) {
+      if (!attribute[1].startsWith('on')) {
+        node.setAttribute(attribute[1], attribute[2] ?? attribute[3] ?? attribute[4] ?? '');
+      }
+    }
+    parent.append(node);
+    if (!voidTags.has(tag) && !token.endsWith('/>')) stack.push(node);
   }
   document.documentElement.append(host);
-  const el=id=>root.getElementById(id),view={...initial},events=[];
-  let theme=initial.theme??'dark';
-  let themeMode=['tavern','light','dark'].includes(initial.themeMode)?initial.themeMode:'tavern';
-  host.setAttribute('theme',theme);
-  el('apiKey').value=initial.apiKey??'mmdb';
-  el('base').value=initial.baseURL??'http://127.0.0.1:8765/v1';
-  const positioning=attachPanelPosition(host,[root.querySelector('header'),el('unfold')],{position:initial.position,save:position=>actions.savePosition?.(position),tap:handle=>{if(handle!==el('unfold'))return false;setExpanded(true,true);return true;}});
-  function setExpanded(expanded,focus=false){
-    host.dataset.compact=String(!expanded);root.querySelector('article').hidden=!expanded;el('unfold').hidden=expanded;
-    el('unfold').setAttribute('aria-expanded',String(expanded));positioning.place();
-    if(focus)el(expanded?'fold':'unfold').focus();
+
+  const el = id => root.getElementById(id);
+  const view = { ...initial };
+  const events = [];
+  let theme = initial.theme ?? 'dark';
+  let themeMode = ['tavern', 'light', 'dark'].includes(initial.themeMode)
+    ? initial.themeMode
+    : 'tavern';
+
+  host.setAttribute('theme', theme);
+  el('apiKey').value = initial.apiKey ?? 'mmdb';
+  el('base').value = initial.baseURL ?? 'http://127.0.0.1:8765/v1';
+
+  const positioning = attachPanelPosition(host, [root.querySelector('header'), el('unfold')], {
+    position: initial.position,
+    save: position => actions.savePosition?.(position),
+    tap: handle => {
+      if (handle !== el('unfold')) return false;
+      setExpanded(true, true);
+      return true;
+    },
+  });
+
+  function setExpanded(expanded, focus = false) {
+    host.dataset.compact = String(!expanded);
+    root.querySelector('article').hidden = !expanded;
+    el('unfold').hidden = expanded;
+    el('unfold').setAttribute('aria-expanded', String(expanded));
+    positioning.place();
+    if (focus) el(expanded ? 'fold' : 'unfold').focus();
   }
-  const pageWindow=initial.pageWindow??window;
-  function renderWindowControls(detached,kind=getPanelWindowMode(pageWindow)){
-    const inline=kind==='inline';
-    el('popout').textContent=kind==='video-pip'?(detached?'关闭画中画':'画中画 ↗'):detached?'收回面板 ↙':inline?'页内悬浮':'悬浮窗 ↗';
-    el('popout').setAttribute('aria-pressed',String(detached));
-    el('popout').title=kind==='video-pip'?(detached?'关闭画中画，保留页内面板':'以视频画中画显示反代实时状态'):detached?'将面板收回 AI Studio 页面':inline?'收为可拖动的页内状态条':'独立显示面板，切到酒馆时继续查看';
-    el('windowFeedback').textContent=kind==='video-pip'?(detached?'画中画已开启 · 返回桌面或酒馆，保留 AI Studio 页面。':'画中画使用本地状态视频，操作请返回本页面。'):detached?(kind==='pip'?'已置顶 · AI Studio 页面请保持打开':'独立小窗 · 需保持可见，不自动置顶'):inline?statusPipSupport(pageWindow).reason+' 可继续使用后台保活。':'';
-    el('popupFallback').hidden=true;
+
+  const pageWindow = initial.pageWindow ?? window;
+
+  function renderWindowControls(detached, kind = getPanelWindowMode(pageWindow)) {
+    const inline = kind === 'inline';
+    el('popout').textContent =
+      kind === 'video-pip'
+        ? detached
+          ? '关闭画中画'
+          : '画中画 ↗'
+        : detached
+          ? '收回面板 ↙'
+          : inline
+            ? '页内悬浮'
+            : '悬浮窗 ↗';
+    el('popout').setAttribute('aria-pressed', String(detached));
+    el('popout').title =
+      kind === 'video-pip'
+        ? detached
+          ? '关闭画中画，保留页内面板'
+          : '以视频画中画显示反代实时状态'
+        : detached
+          ? '将面板收回 AI Studio 页面'
+          : inline
+            ? '收为可拖动的页内状态条'
+            : '独立显示面板，切到酒馆时继续查看';
+    el('windowFeedback').textContent =
+      kind === 'video-pip'
+        ? detached
+          ? '画中画已开启 · 返回桌面或酒馆，保留 AI Studio 页面。'
+          : '画中画使用本地状态视频，操作请返回本页面。'
+        : detached
+          ? kind === 'pip'
+            ? '已置顶 · AI Studio 页面请保持打开'
+            : '独立小窗 · 需保持可见，不自动置顶'
+          : inline
+            ? statusPipSupport(pageWindow).reason + ' 可继续使用后台保活。'
+            : '';
+    el('popupFallback').hidden = true;
   }
-  const floating=createPanelWindow(host,{screen:pageWindow,status:()=>view,activity:()=>actions.resume?.(),changed:(detached,kind)=>{
-    renderWindowControls(detached,kind);
-    setExpanded(kind!=='inline');
-    el(kind==='inline'?'unfold':'popout').focus();
-    actions.resume?.();
-  }});
+
+  const floating = createPanelWindow(host, {
+    screen: pageWindow,
+    status: () => view,
+    activity: () => actions.resume?.(),
+    changed: (detached, kind) => {
+      renderWindowControls(detached, kind);
+      setExpanded(kind !== 'inline');
+      el(kind === 'inline' ? 'unfold' : 'popout').focus();
+      actions.resume?.();
+    },
+  });
   renderWindowControls(false);
-  async function openWindow(popup=false){
-    if(floating.videoActive){await floating.closeVideo();return;}
-    if(host.dataset.detached==='true'){floating.restore();return;}
-    el('popout').disabled=true;el('windowFeedback').textContent='正在打开小窗…';
-    try{await floating.open({popup});}
-    catch(error){
-      if(getPanelWindowMode(pageWindow,{popup:true})==='inline'){
+
+  async function openWindow(popup = false) {
+    if (floating.videoActive) {
+      await floating.closeVideo();
+      return;
+    }
+    if (host.dataset.detached === 'true') {
+      floating.restore();
+      return;
+    }
+    el('popout').disabled = true;
+    el('windowFeedback').textContent = '正在打开小窗…';
+    try {
+      await floating.open({ popup });
+    } catch (error) {
+      if (getPanelWindowMode(pageWindow, { popup: true }) === 'inline') {
         renderWindowControls(false);
         setExpanded(true);
-        el('windowFeedback').textContent=`${error.message} 已保留页内面板，可再次尝试。`;
-      }else{el('windowFeedback').textContent='悬浮窗未能打开，可尝试独立小窗。';el('popupFallback').hidden=false;}
-    }finally{el('popout').disabled=false;}
-  }
-  el('popout').onclick=()=>openWindow();el('popupFallback').onclick=()=>openWindow(true);
-  el('move').onclick=()=>positioning.cycle();
-  el('fold').onclick=()=>setExpanded(false,true);el('unfold').onclick=()=>setExpanded(true,true);
-  setExpanded(!(initial.compact??window.matchMedia('(max-width:600px)').matches));
-  el('reveal').onclick=()=>{const show=el('apiKey').type==='password';el('apiKey').type=show?'text':'password';el('reveal').textContent=show?'隐藏':'显示';el('reveal').setAttribute('aria-label',show?'隐藏密钥':'显示密钥');el('reveal').setAttribute('aria-pressed',String(show));};
-  el('keyForm').onsubmit=async event=>{event.preventDefault();const key=el('apiKey').value.trim();if(key.length<4){update({error:'密钥至少需要 4 个字符。'});return;}await actions.saveKey?.(key);};
-  el('connect').onclick=()=>actions.reconnect?.();
-  el('takeover').onclick=()=>actions.reconnect?.();
-  el('activate').onclick=()=>actions.activate?.();
-  root.addEventListener('keydown',event=>{if(event.key==='Escape'){if(el('settings').open){el('settings').open=false;el('settings').querySelector('summary').focus();}else if(host.dataset.detached!=='true')setExpanded(false,true);}});
-  el('copy').onclick=async()=>{try{await (host.ownerDocument.defaultView?.navigator??navigator).clipboard.writeText(el('base').value);el('copy').textContent='已复制';}catch{el('base').focus();el('base').select();el('copy').textContent='请复制';}};
-  function applyTheme(){
-    const shared=themeMode==='tavern'?normalizeTavernTheme(view.tavernTheme):null;
-    for(const name of Object.keys(TAVERN_THEME_PROPERTIES))host.style.removeProperty(name);
-    if(shared)for(const [name,value] of Object.entries(shared.values))host.style.setProperty(name,value);
-    host.setAttribute('theme',shared?.scheme??(themeMode==='tavern'?theme:themeMode));
-    el('theme').textContent=themeMode==='tavern'?'跟随酒馆':themeMode==='light'?'浅色':'深色';
-    el('theme').title='点击切换：跟随酒馆 → 浅色 → 深色';
-    el('themeHelp').textContent=themeMode==='tavern'?(shared?'外观已同步酒馆，切换酒馆美化后自动更新。':'等待酒馆主题：在同一浏览器中打开或刷新酒馆页面，并启用此脚本。'):'当前使用固定配色，可在底部切回“跟随酒馆”。';
-  }
-  el('theme').onclick=()=>{const modes=['tavern','light','dark'];themeMode=modes[(modes.indexOf(themeMode)+1)%3];applyTheme();actions.saveThemeMode?.(themeMode);};
-  el('wake').onclick=()=>actions.toggleWake?.();
-  el('keepAlive').onchange=()=>actions.setKeepAlive?.(el('keepAlive').checked);
-  el('audioKeepAlive').onchange=()=>actions.setAudioKeepAlive?.(el('audioKeepAlive').checked);
-  el('resumeAudio').onclick=()=>actions.resumeAudio?.();
-  for(const name of ['nativeContinuation','inputRead','inputReadSynthetic','completeToolOutput'])el(name).onchange=()=>{const enabled=el(name).checked;update({});actions.saveExperiments?.({[name]:enabled});};
-  for(const name of ['inputReadScope','outputEnvelope'])el(name).onchange=()=>{const value=el(name).value;update({});actions.saveExperiments?.({[name]:value});};
-  function renderEvents(){
-    el('events').replaceChildren(...events.map(item=>{const li=document.createElement('li'),time=document.createElement('time');time.textContent=item.time;li.append(time,document.createTextNode(item.message));return li;}));
-    el('activityCount').textContent=events.length?`${events.length} 条`:'暂无记录';el('emptyLog').hidden=events.length>0;el('clearLog').disabled=!events.length;
-  }
-  function addEvent(message){if(!message||events[0]?.message===message)return;events.unshift({message,time:new Date().toLocaleTimeString('zh-CN',{hour12:false})});events.length=Math.min(events.length,40);renderEvents();}
-  el('clearLog').onclick=()=>{events.length=0;renderEvents();};
-  function update(patch){
-    Object.assign(view,patch);
-    if(Object.hasOwn(patch,'tavernTheme'))applyTheme();
-    const connected=view.link==='connected',ready=view.session===true,busy=!!view.busy,activating=!!view.activating;
-    const headless=view.connectionBlock==='headless',paused=['occupied','busy','replaced'].includes(view.connectionBlock);
-    el('bridgeTag').dataset.ok=String(connected);el('sessionTag').dataset.ok=String(ready);
-    el('bridgeText').textContent=headless?'本地独立模式':`本地${connected?'已连接':view.link==='connecting'?'连接中':'未连接'}`;
-    el('sessionText').textContent=headless?'无需网页会话':`Google ${ready?'已就绪':'待激活'}`;
-    el('headline').textContent=headless?'独立模式':paused?'此页面待命':activating?'正在激活':busy?'正在生成':view.error?'需要处理':!ready?'等待激活':connected?'可以开始 RP':'等待本地连接';
-    const phaseHint={body:'正在将回复送达酒馆。','network-retry':'连接中断，正在重试。',preparing:'正在准备本轮请求。',proof:'正在验证会话。','request-sent':'等待 Google 响应。',headers:'等待回复内容。',streaming:'正在接收回复，可在酒馆停止。'};
-    el('hint').textContent=headless?'生成由独立后端处理，无需激活或保持此页面。账号管理请打开 MMDB 菜单 11。':paused?'另一页面正在连接本地服务。可保留该页面；需要切换时，结束生成后点击“使用此页面连接”。':activating?'正在新建对话并发送 Meow，请稍候。':busy?(phaseHint[view.phase]??'可在酒馆停止生成。'):!ready?'新建 AI Studio 对话并发送 Meow。':!connected?'启动本地服务后重连。':'连接已就绪，随时回到你的故事。';
-    el('activateText').textContent=headless?'无需激活':activating?'激活中…':ready?'重新激活':'一键激活';
-    el('activate').disabled=headless||busy||activating;
-    el('activate').classList.toggle('primary',!ready);
-    el('popout').classList.toggle('primary',ready);
-    el('signal').style.background=view.error?'var(--bad)':connected&&ready?'var(--signal)':'var(--warn)';
-    el('connect').disabled=busy||activating||(!ready&&!headless);
-    el('connect').textContent=headless?'重新检测后端模式':paused?'使用此页面连接':'重新连接本地服务';
-    el('takeover').hidden=!paused;el('takeover').disabled=busy||activating||!ready;
-    el('generationSettings').hidden=headless;
-    el('keyForm').querySelector('button[type=submit]').disabled=busy||activating;
-    el('completed').textContent=String(view.completed??0);el('elapsed').textContent=view.elapsed==null?'—':String(Math.floor(view.elapsed));
-    el('requestCount').textContent=Number.isSafeInteger(view.requestCounts?.total)?String(view.requestCounts.total):'—';
-    el('requestTotal').textContent=Number.isSafeInteger(view.requestTotals?.total)?String(view.requestTotals.total):'—';
-    el('requestCountRow').title='仅统计本后台观测到的生成请求（含失败、重试、续写和能力探测）。不含 Meow 与网页手动生成；累计在后台重启后归零。';
-    el('model').textContent=view.model??'';el('modelRow').hidden=!view.model;el('error').textContent=view.error??'';
-    el('compactText').textContent=headless?'独立模式':paused?'待命':activating?'激活中':busy?`${Math.floor(view.elapsed??0)}s · 生成中`:view.error?'需处理':!ready?'待激活':connected?'已就绪':'未连接';
-    el('unfold').querySelector('.dot').style.background=el('signal').style.background;
-    if(view.wake!==undefined){el('wake').setAttribute('aria-pressed',String(view.wake));el('wake').textContent=`常亮 ${view.wake?'开':'关'}`;}
-    el('keepAlive').checked=view.keepAliveEnabled!==false;
-    el('keepAliveFeedback').textContent=view.keepAliveEnabled===false?'已关闭后台保活。':({active:'后台保活运行中。',starting:'正在启动后台保活…',unsupported:'此浏览器不支持后台保活，请保持 AI Studio 窗口可见。',unavailable:'后台保活暂不可用，将自动重试；可保持 AI Studio 窗口可见。'}[view.keepAliveState]??'默认随页面启用。');
-    el('audioKeepAlive').checked=view.audioKeepAliveEnabled===true;
-    el('audioKeepAliveFeedback').textContent=view.audioKeepAliveEnabled!==true?'默认关闭，可按需开启。':({active:'静音音频播放中。',blocked:'等待点击启动，或已被浏览器暂停。',unsupported:'此浏览器不支持 Web Audio。',unavailable:'静音音频暂不可用，可点击重试。'}[view.audioKeepAliveState]??'等待启动静音播放。');
-    el('resumeAudio').hidden=view.audioKeepAliveEnabled!==true||['active','unsupported'].includes(view.audioKeepAliveState);
-    host.dataset.busy=String(busy||activating);el('demo').hidden=!view.demo;
-    const features=view.experiments;
-    for(const name of ['nativeContinuation','inputRead','inputReadSynthetic','completeToolOutput','inputReadScope','outputEnvelope']){
-      const value=features?.settings?.[name]??EXPERIMENT_DEFAULTS[name];
-      if(['inputReadScope','outputEnvelope'].includes(name))el(name).value=value;
-      else el(name).checked=value===true;
-      el(name).disabled=!connected||!features?.availability?.[name]?.available||busy||activating||!!features?.busy||!!view.experimentSaving||(['inputReadSynthetic','inputReadScope'].includes(name)&&features?.settings?.inputRead!==true);
+        el('windowFeedback').textContent = `${error.message} 已保留页内面板，可再次尝试。`;
+      } else {
+        el('windowFeedback').textContent = '悬浮窗未能打开，可尝试独立小窗。';
+        el('popupFallback').hidden = false;
+      }
+    } finally {
+      el('popout').disabled = false;
     }
-    el('inputReadHint').textContent=features?.settings?.inputReadSynthetic===true?'本地提供本轮输入，不额外发起读取请求':(features?.settings?.inputReadScope??EXPERIMENT_DEFAULTS.inputReadScope)==='turn'?'读取最后一组连续用户消息，额外调用一次':'读取最后一条用户消息，额外调用一次';
-    el('inputScopeHint').textContent=features?.settings?.inputRead?'系统指令保留在系统区；图片与助手预填保留。':'先开启工具读取输入。系统指令保留在系统区。';
-    el('syntheticFeedback').textContent=!features?.settings?.inputRead?'先开启工具读取输入。':features?.settings?.inputReadSynthetic?'已开启：通常每轮只请求一次，续写另计。':'开启后省去读取请求，保留工具结果格式。';
-    el('featureFeedback').textContent=view.experimentSaving?'正在保存…':view.experimentError||(!connected?'连接后可修改':!features?'请更新本地服务':busy||features.busy?'生成结束后可修改':'');
   }
-  update(initial);applyTheme();renderEvents();
-  return {update,addEvent,host,destroy:()=>{floating.destroy();positioning.destroy();host.remove();}};
+
+  el('popout').onclick = () => openWindow();
+  el('popupFallback').onclick = () => openWindow(true);
+  el('move').onclick = () => positioning.cycle();
+  el('fold').onclick = () => setExpanded(false, true);
+  el('unfold').onclick = () => setExpanded(true, true);
+  setExpanded(!(initial.compact ?? window.matchMedia('(max-width:600px)').matches));
+
+  el('reveal').onclick = () => {
+    const show = el('apiKey').type === 'password';
+    el('apiKey').type = show ? 'text' : 'password';
+    el('reveal').textContent = show ? '隐藏' : '显示';
+    el('reveal').setAttribute('aria-label', show ? '隐藏密钥' : '显示密钥');
+    el('reveal').setAttribute('aria-pressed', String(show));
+  };
+
+  el('keyForm').onsubmit = async event => {
+    event.preventDefault();
+    const key = el('apiKey').value.trim();
+    if (key.length < 4) {
+      update({ error: '密钥至少需要 4 个字符。' });
+      return;
+    }
+    await actions.saveKey?.(key);
+  };
+
+  el('connect').onclick = () => actions.reconnect?.();
+  el('takeover').onclick = () => actions.reconnect?.();
+  el('activate').onclick = () => actions.activate?.();
+
+  root.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      if (el('settings').open) {
+        el('settings').open = false;
+        el('settings').querySelector('summary').focus();
+      } else if (host.dataset.detached !== 'true') {
+        setExpanded(false, true);
+      }
+    }
+  });
+
+  el('copy').onclick = async () => {
+    try {
+      await (host.ownerDocument.defaultView?.navigator ?? navigator).clipboard.writeText(
+        el('base').value
+      );
+      el('copy').textContent = '已复制';
+    } catch {
+      el('base').focus();
+      el('base').select();
+      el('copy').textContent = '请复制';
+    }
+  };
+
+  function applyTheme() {
+    const shared = themeMode === 'tavern' ? normalizeTavernTheme(view.tavernTheme) : null;
+    for (const name of Object.keys(TAVERN_THEME_PROPERTIES)) {
+      host.style.removeProperty(name);
+    }
+    if (shared) {
+      for (const [name, value] of Object.entries(shared.values)) {
+        host.style.setProperty(name, value);
+      }
+    }
+    host.setAttribute('theme', shared?.scheme ?? (themeMode === 'tavern' ? theme : themeMode));
+    el('theme').textContent =
+      themeMode === 'tavern' ? '跟随酒馆' : themeMode === 'light' ? '浅色' : '深色';
+    el('theme').title = '点击切换：跟随酒馆 → 浅色 → 深色';
+    el('themeHelp').textContent =
+      themeMode === 'tavern'
+        ? shared
+          ? '外观已同步酒馆，切换酒馆美化后自动更新。'
+          : '等待酒馆主题：在同一浏览器中打开或刷新酒馆页面，并启用此脚本。'
+        : '当前使用固定配色，可在底部切回“跟随酒馆”。';
+  }
+
+  el('theme').onclick = () => {
+    const modes = ['tavern', 'light', 'dark'];
+    themeMode = modes[(modes.indexOf(themeMode) + 1) % 3];
+    applyTheme();
+    actions.saveThemeMode?.(themeMode);
+  };
+  el('wake').onclick = () => actions.toggleWake?.();
+  el('keepAlive').onchange = () => actions.setKeepAlive?.(el('keepAlive').checked);
+  el('audioKeepAlive').onchange = () =>
+    actions.setAudioKeepAlive?.(el('audioKeepAlive').checked);
+  el('resumeAudio').onclick = () => actions.resumeAudio?.();
+
+  for (const name of [
+    'nativeContinuation',
+    'inputRead',
+    'inputReadSynthetic',
+    'completeToolOutput',
+  ]) {
+    el(name).onchange = () => {
+      const enabled = el(name).checked;
+      update({});
+      actions.saveExperiments?.({ [name]: enabled });
+    };
+  }
+  for (const name of ['inputReadScope', 'outputEnvelope']) {
+    el(name).onchange = () => {
+      const value = el(name).value;
+      update({});
+      actions.saveExperiments?.({ [name]: value });
+    };
+  }
+
+  function renderEvents() {
+    el('events').replaceChildren(
+      ...events.map(item => {
+        const li = document.createElement('li');
+        const time = document.createElement('time');
+        time.textContent = item.time;
+        li.append(time, document.createTextNode(item.message));
+        return li;
+      })
+    );
+    el('activityCount').textContent = events.length ? `${events.length} 条` : '暂无记录';
+    el('emptyLog').hidden = events.length > 0;
+    el('clearLog').disabled = !events.length;
+  }
+
+  function addEvent(message) {
+    if (!message || events[0]?.message === message) return;
+    events.unshift({
+      message,
+      time: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
+    });
+    events.length = Math.min(events.length, 40);
+    renderEvents();
+  }
+
+  el('clearLog').onclick = () => {
+    events.length = 0;
+    renderEvents();
+  };
+
+  function update(patch) {
+    Object.assign(view, patch);
+    if (Object.hasOwn(patch, 'tavernTheme')) applyTheme();
+
+    const connected = view.link === 'connected';
+    const ready = view.session === true;
+    const busy = !!view.busy;
+    const activating = !!view.activating;
+    const headless = view.connectionBlock === 'headless';
+    const paused = ['occupied', 'busy', 'replaced'].includes(view.connectionBlock);
+
+    el('bridgeTag').dataset.ok = String(connected);
+    el('sessionTag').dataset.ok = String(ready);
+    el('bridgeText').textContent = headless
+      ? '本地独立模式'
+      : `本地${connected ? '已连接' : view.link === 'connecting' ? '连接中' : '未连接'}`;
+    el('sessionText').textContent = headless
+      ? '无需网页会话'
+      : `Google ${ready ? '已就绪' : '待激活'}`;
+    el('headline').textContent = headless
+      ? '独立模式'
+      : paused
+        ? '此页面待命'
+        : activating
+          ? '正在激活'
+          : busy
+            ? '正在生成'
+            : view.error
+              ? '需要处理'
+              : !ready
+                ? '等待激活'
+                : connected
+                  ? '可以开始 RP'
+                  : '等待本地连接';
+
+    const phaseHint = {
+      body: '正在将回复送达酒馆。',
+      'network-retry': '连接中断，正在重试。',
+      preparing: '正在准备本轮请求。',
+      proof: '正在验证会话。',
+      'request-sent': '等待 Google 响应。',
+      headers: '等待回复内容。',
+      streaming: '正在接收回复，可在酒馆停止。',
+    };
+    el('hint').textContent = headless
+      ? '生成由独立后端处理，无需激活或保持此页面。账号管理请打开 MMDB「更多 → 独立模式与账号管理」。'
+      : paused
+        ? '另一页面正在连接本地服务。可保留该页面；需要切换时，结束生成后点击“使用此页面连接”。'
+        : activating
+          ? '正在新建对话并发送 Meow，请稍候。'
+          : busy
+            ? (phaseHint[view.phase] ?? '可在酒馆停止生成。')
+            : !ready
+              ? '新建 AI Studio 对话并发送 Meow。'
+              : !connected
+                ? '启动本地服务后重连。'
+                : '连接已就绪，随时回到你的故事。';
+
+    el('activateText').textContent = headless
+      ? '无需激活'
+      : activating
+        ? '激活中…'
+        : ready
+          ? '重新激活'
+          : '一键激活';
+    el('activate').disabled = headless || busy || activating;
+    el('activate').classList.toggle('primary', !ready);
+    el('popout').classList.toggle('primary', ready);
+    el('signal').style.background = view.error
+      ? 'var(--bad)'
+      : connected && ready
+        ? 'var(--signal)'
+        : 'var(--warn)';
+    el('connect').disabled = busy || activating || (!ready && !headless);
+    el('connect').textContent = headless
+      ? '重新检测后端模式'
+      : paused
+        ? '使用此页面连接'
+        : '重新连接本地服务';
+    el('takeover').hidden = !paused;
+    el('takeover').disabled = busy || activating || !ready;
+    el('generationSettings').hidden = headless;
+    el('keyForm').querySelector('button[type=submit]').disabled = busy || activating;
+
+    el('completed').textContent = String(view.completed ?? 0);
+    el('elapsed').textContent = view.elapsed == null ? '—' : String(Math.floor(view.elapsed));
+    el('requestCount').textContent = Number.isSafeInteger(view.requestCounts?.total)
+      ? String(view.requestCounts.total)
+      : '—';
+    el('requestTotal').textContent = Number.isSafeInteger(view.requestTotals?.total)
+      ? String(view.requestTotals.total)
+      : '—';
+    el('requestCountRow').title =
+      '仅统计本后台观测到的生成请求（含失败、重试、续写和能力探测）。不含 Meow 与网页手动生成；累计在后台重启后归零。';
+    el('model').textContent = view.model ?? '';
+    el('modelRow').hidden = !view.model;
+    el('error').textContent = view.error ?? '';
+    el('compactText').textContent = headless
+      ? '独立模式'
+      : paused
+        ? '待命'
+        : activating
+          ? '激活中'
+          : busy
+            ? `${Math.floor(view.elapsed ?? 0)}s · 生成中`
+            : view.error
+              ? '需处理'
+              : !ready
+                ? '待激活'
+                : connected
+                  ? '已就绪'
+                  : '未连接';
+    el('unfold').querySelector('.dot').style.background = el('signal').style.background;
+
+    if (view.wake !== undefined) {
+      el('wake').setAttribute('aria-pressed', String(view.wake));
+      el('wake').textContent = `常亮 ${view.wake ? '开' : '关'}`;
+    }
+
+    el('keepAlive').checked = view.keepAliveEnabled !== false;
+    el('keepAliveFeedback').textContent =
+      view.keepAliveEnabled === false
+        ? '已关闭后台保活。'
+        : ({
+            active: '后台保活运行中。',
+            starting: '正在启动后台保活…',
+            unsupported: '此浏览器不支持后台保活，请保持 AI Studio 窗口可见。',
+            unavailable: '后台保活暂不可用，将自动重试；可保持 AI Studio 窗口可见。',
+          }[view.keepAliveState] ?? '默认随页面启用。');
+
+    el('audioKeepAlive').checked = view.audioKeepAliveEnabled === true;
+    el('audioKeepAliveFeedback').textContent =
+      view.audioKeepAliveEnabled !== true
+        ? '默认关闭，可按需开启。'
+        : ({
+            active: '静音音频播放中。',
+            blocked: '等待点击启动，或已被浏览器暂停。',
+            unsupported: '此浏览器不支持 Web Audio。',
+            unavailable: '静音音频暂不可用，可点击重试。',
+          }[view.audioKeepAliveState] ?? '等待启动静音播放。');
+    el('resumeAudio').hidden =
+      view.audioKeepAliveEnabled !== true ||
+      ['active', 'unsupported'].includes(view.audioKeepAliveState);
+
+    host.dataset.busy = String(busy || activating);
+    el('demo').hidden = !view.demo;
+
+    const features = view.experiments;
+    for (const name of [
+      'nativeContinuation',
+      'inputRead',
+      'inputReadSynthetic',
+      'completeToolOutput',
+      'inputReadScope',
+      'outputEnvelope',
+    ]) {
+      const value = features?.settings?.[name] ?? EXPERIMENT_DEFAULTS[name];
+      if (['inputReadScope', 'outputEnvelope'].includes(name)) el(name).value = value;
+      else el(name).checked = value === true;
+      el(name).disabled =
+        !connected ||
+        !features?.availability?.[name]?.available ||
+        busy ||
+        activating ||
+        !!features?.busy ||
+        !!view.experimentSaving ||
+        (['inputReadSynthetic', 'inputReadScope'].includes(name) &&
+          features?.settings?.inputRead !== true);
+    }
+
+    el('inputReadHint').textContent =
+      features?.settings?.inputReadSynthetic === true
+        ? '本地提供本轮输入，不额外发起读取请求'
+        : (features?.settings?.inputReadScope ?? EXPERIMENT_DEFAULTS.inputReadScope) === 'turn'
+          ? '读取最后一组连续用户消息，额外调用一次'
+          : '读取最后一条用户消息，额外调用一次';
+    el('inputScopeHint').textContent = features?.settings?.inputRead
+      ? '系统指令保留在系统区；图片与助手预填保留。'
+      : '先开启工具读取输入。系统指令保留在系统区。';
+    el('syntheticFeedback').textContent = !features?.settings?.inputRead
+      ? '先开启工具读取输入。'
+      : features?.settings?.inputReadSynthetic
+        ? '已开启：通常每轮只请求一次，续写另计。'
+        : '开启后省去读取请求，保留工具结果格式。';
+    el('featureFeedback').textContent = view.experimentSaving
+      ? '正在保存…'
+      : view.experimentError ||
+        (!connected
+          ? '连接后可修改'
+          : !features
+            ? '请更新本地服务'
+            : busy || features.busy
+              ? '生成结束后可修改'
+              : '');
+  }
+
+  update(initial);
+  applyTheme();
+  renderEvents();
+  return {
+    update,
+    addEvent,
+    host,
+    destroy: () => {
+      floating.destroy();
+      positioning.destroy();
+      host.remove();
+    },
+  };
 }
 
 // Observed HTTP attempts and provider token counters are separate measurements.
-export function generationDiagnosticText(value){
-  const usage=value?.usage,parts=[];
-  for(const [key,label] of [['promptTokenCount','输入'],['thoughtsTokenCount','思考'],['candidatesTokenCount','输出']])if(Number.isSafeInteger(usage?.[key])&&usage[key]>=0)parts.push(`${label} ${usage[key]}`);
-  const rounds=Number.isSafeInteger(value?.rounds)&&value.rounds>0?`续写 ${value.rounds} 次`:'';
-  const counts=value?.requestCounts;
-  const requests=Number.isSafeInteger(counts?.total)?`上游 ${counts.total} 次（读取 ${counts.inputRead??0} / 正文 ${counts.answer??0} / 续写 ${counts.continuation??0} / 重试 ${counts.retry??0}）`:'';
-  const mode=value?.inputReadMode==='external'?'客户端工具':value?.inputReadMode==='synthetic'?'合成读取':value?.inputReadMode==='real'?'真实读取':'';
-  const output=value?.outputKind==='tool'?'工具结果':value?.outputKind==='plain'?'直接正文':'';
-  return [requests,mode,output,value?.outputDelivery==='complete'?'完整校验交付':'',parts.length?parts.join(' / ')+' token':'',rounds].filter(Boolean).join(' · ');
+export function generationDiagnosticText(value) {
+  const usage = value?.usage;
+  const parts = [];
+  for (const [key, label] of [
+    ['promptTokenCount', '输入'],
+    ['thoughtsTokenCount', '思考'],
+    ['candidatesTokenCount', '输出'],
+  ]) {
+    if (Number.isSafeInteger(usage?.[key]) && usage[key] >= 0) {
+      parts.push(`${label} ${usage[key]}`);
+    }
+  }
+  const rounds =
+    Number.isSafeInteger(value?.rounds) && value.rounds > 0 ? `续写 ${value.rounds} 次` : '';
+  const counts = value?.requestCounts;
+  const requests = Number.isSafeInteger(counts?.total)
+    ? `上游 ${counts.total} 次（读取 ${counts.inputRead ?? 0} / 正文 ${counts.answer ?? 0} / 续写 ${counts.continuation ?? 0} / 重试 ${counts.retry ?? 0}）`
+    : '';
+  const mode =
+    value?.inputReadMode === 'external'
+      ? '客户端工具'
+      : value?.inputReadMode === 'synthetic'
+        ? '合成读取'
+        : value?.inputReadMode === 'real'
+          ? '真实读取'
+          : '';
+  const output =
+    value?.outputKind === 'tool'
+      ? '工具结果'
+      : value?.outputKind === 'plain'
+        ? '直接正文'
+        : '';
+  return [
+    requests,
+    mode,
+    output,
+    value?.outputDelivery === 'complete' ? '完整校验交付' : '',
+    parts.length ? parts.join(' / ') + ' token' : '',
+    rounds,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 // Position against the visible viewport, including the mobile soft keyboard.
 // Store normalized coordinates so a saved desktop position cannot strand the
 // control off-screen after rotation or when opening the page on a phone.
-export function attachPanelPosition(host,handles,{position,save=()=>{},tap=()=>false,screen=window}={}) {
-  const valid=value=>value&&Number.isFinite(value.x)&&Number.isFinite(value.y)&&value.x>=0&&value.x<=1&&value.y>=0&&value.y<=1;
-  let anchor=valid(position)?{x:position.x,y:position.y}:screen.matchMedia('(max-width:600px)').matches?{x:0,y:.35}:{x:1,y:1};
-  let drag=null,suppressClickUntil=0,suppressedHandle=null,touchClick=null;
-  const subscriptions=[];
-  const on=(target,type,handler,options)=>{target?.addEventListener(type,handler,options);subscriptions.push(()=>target?.removeEventListener(type,handler,options));};
-  const bounds=()=>{
-    const visual=screen.visualViewport;
-    const width=visual?.width??screen.innerWidth,height=visual?.height??screen.innerHeight;
-    const left=(visual?.offsetLeft??0)+12,top=(visual?.offsetTop??0)+12;
-    host.style.maxWidth=`${Math.max(44,width-24)}px`;
-    const article=host.shadowRoot?.querySelector('article');if(article)article.style.maxHeight=`${Math.max(44,height-24)}px`;
-    const rect=host.getBoundingClientRect();
-    return {left,top,width:Math.max(0,width-24-rect.width),height:Math.max(0,height-24-rect.height)};
+export function attachPanelPosition(
+  host,
+  handles,
+  { position, save = () => {}, tap = () => false, screen = window } = {}
+) {
+  const valid = value =>
+    value &&
+    Number.isFinite(value.x) &&
+    Number.isFinite(value.y) &&
+    value.x >= 0 &&
+    value.x <= 1 &&
+    value.y >= 0 &&
+    value.y <= 1;
+  let anchor = valid(position)
+    ? { x: position.x, y: position.y }
+    : screen.matchMedia('(max-width:600px)').matches
+      ? { x: 0, y: 0.35 }
+      : { x: 1, y: 1 };
+  let drag = null;
+  let suppressClickUntil = 0;
+  let suppressedHandle = null;
+  let touchClick = null;
+  const subscriptions = [];
+
+  const on = (target, type, handler, options) => {
+    target?.addEventListener(type, handler, options);
+    subscriptions.push(() => target?.removeEventListener(type, handler, options));
   };
-  const clamp=(n,max)=>Math.max(0,Math.min(max,n));
-  const write=(x,y)=>{host.style.left=`${x}px`;host.style.top=`${y}px`;host.style.right='auto';host.style.bottom='auto';};
-  const place=()=>{if(host.dataset.detached==='true')return;const b=bounds();write(b.left+b.width*anchor.x,b.top+b.height*anchor.y);};
-  const move=(x,y)=>{
-    const b=bounds(),dx=clamp(x-b.left,b.width),dy=clamp(y-b.top,b.height);
-    anchor={x:b.width?dx/b.width:anchor.x,y:b.height?dy/b.height:anchor.y};write(b.left+dx,b.top+dy);
+
+  const bounds = () => {
+    const visual = screen.visualViewport;
+    const width = visual?.width ?? screen.innerWidth;
+    const height = visual?.height ?? screen.innerHeight;
+    const left = (visual?.offsetLeft ?? 0) + 12;
+    const top = (visual?.offsetTop ?? 0) + 12;
+    host.style.maxWidth = `${Math.max(44, width - 24)}px`;
+    const article = host.shadowRoot?.querySelector('article');
+    if (article) article.style.maxHeight = `${Math.max(44, height - 24)}px`;
+    const rect = host.getBoundingClientRect();
+    return {
+      left,
+      top,
+      width: Math.max(0, width - 24 - rect.width),
+      height: Math.max(0, height - 24 - rect.height),
+    };
   };
-  const commit=()=>{try{save({...anchor});}catch{}};
-  const finish=(event,cancelled=false)=>{
-    if(!drag||event.pointerId!==drag.id)return;
-    const previous=drag;drag=null;host.dataset.dragging='false';
-    if(previous.moved){suppressedHandle=previous.handle;suppressClickUntil=Date.now()+500;if(cancelled){anchor=previous.anchor;place();}else commit();}
-    // Some mobile engines omit the compatibility click after a touch drag.
-    // A stationary touch activates explicitly; ignore only its duplicate click.
-    else if(!cancelled&&['touch','pen'].includes(event.pointerType)&&tap(previous.handle)){suppressedHandle=previous.handle;suppressClickUntil=Date.now()+500;touchClick={id:event.pointerId,until:suppressClickUntil};event.preventDefault();}
-    try{previous.handle.releasePointerCapture(previous.id);}catch{}
+
+  const clamp = (n, max) => Math.max(0, Math.min(max, n));
+  const write = (x, y) => {
+    host.style.left = `${x}px`;
+    host.style.top = `${y}px`;
+    host.style.right = 'auto';
+    host.style.bottom = 'auto';
   };
-  for(const handle of handles){
-    on(handle,'pointerdown',event=>{
-      if(host.dataset.detached==='true'||event.isPrimary===false||event.button!==0||drag)return;
-      const control=event.target.closest?.('button,input,select,textarea,a,summary');if(control&&control!==handle)return;
-      const rect=host.getBoundingClientRect();
-      drag={id:event.pointerId,handle,x:event.clientX,y:event.clientY,left:rect.left,top:rect.top,anchor:{...anchor},moved:false};
+  const place = () => {
+    if (host.dataset.detached === 'true') return;
+    const b = bounds();
+    write(b.left + b.width * anchor.x, b.top + b.height * anchor.y);
+  };
+  const move = (x, y) => {
+    const b = bounds();
+    const dx = clamp(x - b.left, b.width);
+    const dy = clamp(y - b.top, b.height);
+    anchor = {
+      x: b.width ? dx / b.width : anchor.x,
+      y: b.height ? dy / b.height : anchor.y,
+    };
+    write(b.left + dx, b.top + dy);
+  };
+  const commit = () => {
+    try {
+      save({ ...anchor });
+    } catch {}
+  };
+
+  const finish = (event, cancelled = false) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const previous = drag;
+    drag = null;
+    host.dataset.dragging = 'false';
+    if (previous.moved) {
+      suppressedHandle = previous.handle;
+      suppressClickUntil = Date.now() + 500;
+      if (cancelled) {
+        anchor = previous.anchor;
+        place();
+      } else {
+        commit();
+      }
+    } else if (
+      !cancelled &&
+      ['touch', 'pen'].includes(event.pointerType) &&
+      tap(previous.handle)
+    ) {
+      // Some mobile engines omit the compatibility click after a touch drag.
+      // A stationary touch activates explicitly; ignore only its duplicate click.
+      suppressedHandle = previous.handle;
+      suppressClickUntil = Date.now() + 500;
+      touchClick = { id: event.pointerId, until: suppressClickUntil };
+      event.preventDefault();
+    }
+    try {
+      previous.handle.releasePointerCapture(previous.id);
+    } catch {}
+  };
+
+  for (const handle of handles) {
+    on(handle, 'pointerdown', event => {
+      if (
+        host.dataset.detached === 'true' ||
+        event.isPrimary === false ||
+        event.button !== 0 ||
+        drag
+      ) {
+        return;
+      }
+      const control = event.target.closest?.('button,input,select,textarea,a,summary');
+      if (control && control !== handle) return;
+      const rect = host.getBoundingClientRect();
+      drag = {
+        id: event.pointerId,
+        handle,
+        x: event.clientX,
+        y: event.clientY,
+        left: rect.left,
+        top: rect.top,
+        anchor: { ...anchor },
+        moved: false,
+      };
     });
-    on(handle,'lostpointercapture',event=>{if(event.target===handle)finish(event,true);});
-    on(handle,'click',event=>{if(handle===suppressedHandle&&Date.now()<suppressClickUntil){event.preventDefault();event.stopImmediatePropagation();}},true);
-    on(handle,'keydown',event=>{
-      if(host.dataset.detached==='true'||event.target!==handle||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
-      event.preventDefault();const step=event.shiftKey?48:16,rect=host.getBoundingClientRect();
-      move(rect.left+(event.key==='ArrowRight'?step:event.key==='ArrowLeft'?-step:0),rect.top+(event.key==='ArrowDown'?step:event.key==='ArrowUp'?-step:0));commit();
+    on(handle, 'lostpointercapture', event => {
+      if (event.target === handle) finish(event, true);
+    });
+    on(
+      handle,
+      'click',
+      event => {
+        if (handle === suppressedHandle && Date.now() < suppressClickUntil) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+      },
+      true
+    );
+    on(handle, 'keydown', event => {
+      if (
+        host.dataset.detached === 'true' ||
+        event.target !== handle ||
+        !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      const step = event.shiftKey ? 48 : 16;
+      const rect = host.getBoundingClientRect();
+      move(
+        rect.left + (event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0),
+        rect.top + (event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0)
+      );
+      commit();
     });
   }
+
   // Opening on touch-up can hide the pill before the browser emits its click.
   // Stop only that gesture's click, even if retargeted to a newly exposed button.
-  on(screen,'pointerdown',()=>{touchClick=null;},true);
-  on(screen,'click',event=>{if(touchClick&&Date.now()<touchClick.until&&event.pointerId===touchClick.id&&['touch','pen'].includes(event.pointerType)){touchClick=null;event.preventDefault();event.stopImmediatePropagation();}},true);
-  on(screen,'pointermove',event=>{
-    if(!drag||event.pointerId!==drag.id)return;
-    const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
-    if(!drag.moved&&Math.hypot(dx,dy)<6)return;
-    if(!drag.moved)try{drag.handle.setPointerCapture(event.pointerId);}catch{}
-    drag.moved=true;host.dataset.dragging='true';event.preventDefault();move(drag.left+dx,drag.top+dy);
+  on(
+    screen,
+    'pointerdown',
+    () => {
+      touchClick = null;
+    },
+    true
+  );
+  on(
+    screen,
+    'click',
+    event => {
+      if (
+        touchClick &&
+        Date.now() < touchClick.until &&
+        event.pointerId === touchClick.id &&
+        ['touch', 'pen'].includes(event.pointerType)
+      ) {
+        touchClick = null;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    },
+    true
+  );
+  on(screen, 'pointermove', event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+    if (!drag.moved) {
+      try {
+        drag.handle.setPointerCapture(event.pointerId);
+      } catch {}
+    }
+    drag.moved = true;
+    host.dataset.dragging = 'true';
+    event.preventDefault();
+    move(drag.left + dx, drag.top + dy);
   });
-  on(screen,'pointerup',event=>finish(event));on(screen,'pointercancel',event=>finish(event,true));
-  on(screen,'resize',place);on(screen.visualViewport,'resize',place);on(screen.visualViewport,'scroll',place);
-  const observer=screen.ResizeObserver?new screen.ResizeObserver(()=>{if(!drag)place();}):null;observer?.observe(host);
+  on(screen, 'pointerup', event => finish(event));
+  on(screen, 'pointercancel', event => finish(event, true));
+  on(screen, 'resize', place);
+  on(screen.visualViewport, 'resize', place);
+  on(screen.visualViewport, 'scroll', place);
+  const observer = screen.ResizeObserver
+    ? new screen.ResizeObserver(() => {
+        if (!drag) place();
+      })
+    : null;
+  observer?.observe(host);
   place();
-  return {place,cycle(){const presets=[{x:0,y:.35},{x:1,y:.35},{x:0,y:0},{x:1,y:0}];const index=presets.findIndex(p=>Math.abs(p.x-anchor.x)<.01&&Math.abs(p.y-anchor.y)<.01);anchor=presets[(index+1)%presets.length];place();commit();},destroy(){observer?.disconnect();for(const remove of subscriptions)remove();}};
+
+  return {
+    place,
+    cycle() {
+      const presets = [
+        { x: 0, y: 0.35 },
+        { x: 1, y: 0.35 },
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+      ];
+      const index = presets.findIndex(
+        p => Math.abs(p.x - anchor.x) < 0.01 && Math.abs(p.y - anchor.y) < 0.01
+      );
+      anchor = presets[(index + 1) % presets.length];
+      place();
+      commit();
+    },
+    destroy() {
+      observer?.disconnect();
+      for (const remove of subscriptions) remove();
+    },
+  };
 }
