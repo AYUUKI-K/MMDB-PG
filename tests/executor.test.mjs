@@ -8,12 +8,12 @@ import {createBackgroundKeepAlive} from '../src/browser/keep-alive.js';
 import {createSilentAudioKeepAlive} from '../src/browser/audio-keep-alive.js';
 
 const source=readFileSync(new URL('../src/browser/executor.js',import.meta.url),'utf8').replace(/^export /gm,'');
-async function setup(t,generate,{ready=true,initialNotification=true,savedKeepAlive,navigator={},timers={}}={}){
+async function setup(t,generate,{ready=true,initialNotification=true,savedKeepAlive,navigator={},timers={},registration={},key='test'}={}){
   const sockets=[],events=[],sessions=[],updates=[],removed=[],saved=[];let actions;
   class Socket {
     constructor(){this.readyState=0;this.messages=[];sockets.push(this);}
     send(raw){this.messages.push(JSON.parse(raw));}
-    close(code=1000){this.readyState=3;this.onclose?.({code});}
+    close(code=1000,reason=''){this.readyState=3;this.onclose?.({code,reason});}
     receive(value){this.onmessage({data:JSON.stringify(value)});}
   }
   class Session {
@@ -25,12 +25,18 @@ async function setup(t,generate,{ready=true,initialNotification=true,savedKeepAl
   const document=Object.assign(new EventTarget(),{documentElement:{dataset:{}},querySelector:()=>null,visibilityState:'visible'});
   const context=vm.createContext({document,window:page,navigator,WebSocket:Socket,GooglePageSession:Session,MMDB_VERSION:'1.3.0',performance,setTimeout:timers.setTimeout??setTimeout,clearTimeout:timers.clearTimeout??clearTimeout,setInterval,clearInterval,
     mountBridgePanel:value=>{actions=value;return {update:patch=>updates.push(patch),addEvent:event=>events.push(event),destroy(){}};},watchTavernTheme:()=>()=>{},GM_deleteValue:key=>removed.push(key),GM_getValue:(key,fallback)=>key==='mmdb.keepAlive'?(savedKeepAlive??fallback):fallback,GM_setValue:(key,value)=>saved.push([key,value]),createBackgroundKeepAlive,createSilentAudioKeepAlive,generationDiagnosticText,generateWithRecovery:generate});
-  vm.runInContext(source+'\nglobalThis.bridge=startMMDB({key:"test"});',context);
+  vm.runInContext(source+'\nglobalThis.bridge=startMMDB('+JSON.stringify({key})+');',context);
   t.after(()=>context.bridge.stop());await tick();
-  const socket=sockets[0];if(socket){socket.readyState=1;socket.onopen();if(ready)socket.receive({type:'registered',protocolVersion:2,connectionId:'connection'});else socket.close(4012);await tick();}
+  const socket=sockets[0];if(socket){socket.readyState=1;socket.onopen();if(ready)socket.receive({type:'registered',protocolVersion:2,connectionId:'connection',...registration});else socket.close(4012);await tick();}
   const request=id=>({type:'request',requestId:id,logicalRequestId:'logical-'+id,connectionId:'connection',attemptIndex:0,model:'test',allowNetworkRetry:true,requestBody:'{"wire":[],"binding":"test"}'});
   return {socket,sockets,request,events,sessions,updates,actions,removed,saved,page,document,stop:()=>context.bridge.stop()};
 }
+
+test('random API keys beginning with underscores are preserved during registration', async t=>{
+  const key='__'+ 'k'.repeat(41);
+  const f=await setup(t,async()=>{},{key});
+  assert.equal(f.socket.messages[0].apiKey,key);
+});
 
 test('background keepalive defaults on, persists an opt-out, and replies to owned page heartbeats while hidden',async t=>{
   const f=await setup(t,async()=>{});
@@ -245,3 +251,176 @@ test('activation never interrupts a live chat generation',async t=>{
   socket.receive(request('active'));await tick();await actions.activate();
   assert.equal(calls,0);assert.equal(socket.readyState,1);release();await tick();
 });
+
+test('a failed Meow activation remains visible after the backend probe and clears on retry',async t=>{
+  const f=await setup(t,async()=>{},{ready:false});
+  const message='AI Studio 输入框有未发送的草稿，请先处理草稿。';
+  f.sessions[0].activate=async()=>{throw Error(message);};
+  await f.actions.activate();
+  f.sockets.at(-1).close(4012);
+  const view=()=>Object.assign({},...f.updates);
+  assert.equal(view().activationError,message);
+  assert.ok(f.events.some(event=>event.includes(message)));
+  f.sessions[0].activate=async()=>{f.sessions[0].ready=true;};
+  await f.actions.activate();
+  assert.equal(view().activationError,'');
+});
+
+function mockTimeouts(){
+  const timers=new Map();
+  let id=0;
+  return {
+    setTimeout(fn,ms){timers.set(++id,{fn,ms});return id;},
+    clearTimeout(id){timers.delete(id);},
+    fire(ms){
+      const next=[...timers].find(([,timer])=>timer.ms===ms);
+      assert.ok(next,`expected timer for ${ms} ms`);
+      timers.delete(next[0]);next[1].fn();
+    },
+    get count(){return timers.size;},
+  };
+}
+
+for(const [code,reason] of [[4007,''],[1008,'Registration timeout']]){
+  test(`registration timeout ${code} retries three times without replay or a bad key warning`,async t=>{
+    const timers=mockTimeouts();
+    const f=await setup(t,async()=>assert.fail('unexpected generation'),{timers});
+    for(const wait of [2000,4000,8000]){
+      f.sockets.at(-1).close(code,reason);
+      const before=f.sockets.length;
+      assert.match(f.updates.at(-1).error,/超时/);
+      assert.doesNotMatch(f.updates.at(-1).error,/密钥/);
+      f.actions.resume();assert.equal(f.sockets.length,before);
+      timers.fire(wait);assert.equal(f.sockets.length,before+1);
+    }
+    f.sockets.at(-1).close(code,reason);
+    assert.equal(f.updates.at(-1).connectionBlock,'timeout');
+    f.actions.resume();assert.equal(timers.count,0);
+    assert.equal(f.sockets.length,4);
+    f.actions.reconnect();assert.equal(f.sockets.length,5);
+    f.sockets.at(-1).close(1008,'Invalid local key');
+    assert.equal(f.updates.at(-1).connectionBlock,'auth');
+    assert.equal(timers.count,0);
+  });
+}
+for(const [code,reason] of [[1007,''],[1008,'Invalid JSON']]){
+  test(`malformed frames (${code}) advise version check and require explicit reconnect`,async t=>{
+    const f=await setup(t,async()=>{});
+    f.socket.close(code,reason);
+    assert.equal(f.updates.at(-1).connectionBlock,'protocol');
+    assert.match(f.updates.at(-1).error,/版本/);
+    f.actions.resume();assert.equal(f.sockets.length,1);
+  });
+}
+
+const initialMenu={
+  state:'unavailable',models:['alpha','beta'],visibleCount:4,updatedAt:null,
+  preferences:{favorites:[],favoritesOnly:false,regular:true,extended:true,hiddenEfforts:[]},
+};
+const registration={panelVersion:1,modelMenu:initialMenu};
+
+test('manual catalog refresh is single-flight, rate-limited and independent of preference acknowledgements',async t=>{
+  const timers=mockTimeouts();
+  const f=await setup(t,async()=>assert.fail('refresh must not generate'),{registration,timers});
+  assert.equal(f.socket.messages[0].panelVersion,1);
+  const frame={type:'model-menu',connectionId:'connection',modelMenu:initialMenu};
+  const view=()=>Object.assign({},...f.updates);
+  f.socket.receive(frame);
+  assert.equal(view().menuRefreshing,true);
+  const ready={...initialMenu,state:'ready',updatedAt:123};
+  f.socket.receive({...frame,modelMenu:ready});
+  assert.equal(view().menuRefreshing,false);
+  let calls=0,finish;
+  f.sessions[0].listModels=async()=>{calls++;return new Promise(resolve=>finish=resolve);};
+  const work=f.actions.refreshCatalog();
+  await f.actions.refreshCatalog();assert.equal(calls,1);
+  finish('[[]]');await work;
+  const preferences={...initialMenu.preferences,favorites:['beta'],favoritesOnly:true};
+  f.actions.saveModelMenu(preferences);
+  assert.deepEqual(f.socket.messages.at(-1),{type:'model-menu:set',connectionId:'connection',preferences});
+  assert.equal(view().menuSaving,true);
+  f.socket.receive({...frame,saved:true,connectionId:'old'});
+  assert.equal(view().menuSaving,true);
+  f.socket.receive({...frame,modelMenu:ready,error:{message:'目录解析失败'}});
+  assert.equal(view().menuRefreshing,false);
+  assert.equal(view().menuSaving,true);
+  assert.equal(view().catalogError,'目录解析失败');
+  f.socket.receive({...frame,modelMenu:ready,saved:false,error:{message:'不能保存'}});
+  assert.equal(view().menuError,'不能保存');
+  assert.equal(view().menuSaving,false);
+  f.actions.saveModelMenu(preferences);
+  f.socket.receive({...frame,saved:true,modelMenu:{...ready,preferences,visibleCount:2}});
+  assert.deepEqual(structuredClone(view().modelMenu.preferences),preferences);
+  assert.equal(view().menuSaving,false);
+  assert.equal(view().menuError,'');
+  await f.actions.refreshCatalog();assert.equal(calls,1);
+  assert.equal(f.sockets.length,1);
+  f.socket.close(1008);
+  assert.equal(view().modelMenu,null);
+  assert.equal(timers.count,0);
+});
+
+test('the browser exposes a catalog timeout and retains the last valid menu',async t=>{
+  const timers=mockTimeouts();
+  const f=await setup(t,async()=>{},{registration,timers});
+  const modelMenu={...initialMenu,state:'ready',updatedAt:123};
+  f.socket.receive({type:'model-menu',connectionId:'connection',modelMenu});
+  f.sessions[0].listModels=signal=>new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted'))));
+  const work=f.actions.refreshCatalog();
+  timers.fire(10000);await work;
+  const view=Object.assign({},...f.updates);
+  assert.equal(view.menuRefreshing,false);
+  assert.match(view.catalogError,/超时/);
+  assert.deepEqual(structuredClone(view.modelMenu),modelMenu);
+  assert.ok(f.events.some(event=>event.includes('刷新超时')));
+});
+
+test('live generation exposes only owned metrics and waits for server confirmation to stop',async t=>{
+  let signal;
+  const f=await setup(t,async(_session,_payload,abort)=>{
+    signal=abort;
+    await new Promise(resolve=>abort.addEventListener('abort',resolve));
+  },{registration});
+  const request={...f.request('current'),round:1,maxContinuations:3};
+  f.socket.receive(request);await tick();
+  const frame={...request,type:'generation-progress',bodyChars:45,thoughtChars:83,lastUpstreamMs:1200,body:'private'};
+  const view=()=>Object.assign({},...f.updates);
+  f.socket.receive({...frame,logicalRequestId:'wrong'});
+  f.socket.receive({...frame,requestId:'wrong'});
+  f.socket.receive({...frame,connectionId:'wrong'});
+  assert.equal(view().generation.bodyChars,undefined);
+  f.socket.receive(frame);
+  assert.deepEqual({...view().generation},{
+    requestId:'current',logicalRequestId:'logical-current',bodyChars:45,thoughtChars:83,
+    lastUpstreamMs:1200,round:1,maxContinuations:3,
+  });
+  f.actions.cancelGeneration('current','wrong');
+  f.actions.cancelGeneration('wrong','logical-current');
+  const cancels=()=>f.socket.messages.filter(m=>m.type==='generation:cancel');
+  assert.equal(cancels().length,0);
+  f.actions.cancelGeneration('current','logical-current');
+  f.actions.cancelGeneration('current','logical-current');
+  assert.deepEqual(cancels(),[{type:'generation:cancel',connectionId:'connection',requestId:'current',logicalRequestId:'logical-current'}]);
+  assert.equal(signal.aborted,false);
+  assert.equal(view().stopping,true);
+  f.socket.receive({...request,type:'cancel'});
+  f.socket.receive({...request,type:'settled',status:'cancelled',elapsedMs:1400});
+  await tick();
+  assert.equal(signal.aborted,true);
+  assert.equal(view().busy,false);
+  assert.equal(view().stopping,false);
+  assert.ok(f.events.some(event=>event.includes('已停止生成')));
+});
+
+for(const experiment of [false,true]){
+  test(`stop is unavailable for ${experiment?'probes':'old servers'}`,async t=>{
+    let release;
+    const f=await setup(t,()=>new Promise(resolve=>release=resolve),experiment?{registration}:{});
+    const request={...f.request('current'),...(experiment?{experiment:'probe'}:{})};
+    f.socket.receive(request);await tick();
+    f.actions.cancelGeneration(request.requestId,request.logicalRequestId);
+    assert.equal(Object.assign({},...f.updates).generation,null);
+    assert.ok(!f.socket.messages.some(m=>m.type==='generation:cancel'));
+    release();await tick();
+  });
+}

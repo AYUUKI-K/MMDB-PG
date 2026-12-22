@@ -2,6 +2,8 @@ node_modules/
 dist/
 artifacts/
 config.json
+config.json.*.tmp
+lan-config.json.*.tmp
 accounts.json
 accounts.json.tmp
 .env
@@ -19,6 +21,7 @@ coverage/
 .updates/
 .source-revision.json
 .manager.lock
+.manager.lock.recover
 .manager-start-*
 .manager-playground.json
 config.json.manager-tmp

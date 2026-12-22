@@ -6,7 +6,7 @@ import { WebSocket } from 'ws';
 import { createAccountPool } from '../../runtime-manager/src/headless-pool.mjs';
 import { createRuntimeWatchdog } from '../../runtime-manager/src/headless-watchdog.mjs';
 import { ApiError } from './protocol.mjs';
-import { readConfig, saveExperimentalConfig } from './config.mjs';
+import { readConfig, saveExperimentalConfig, saveModelPreferences } from './config.mjs';
 import {
   modelCapability,
   supportsNativeContinuation,
@@ -262,14 +262,22 @@ export function createRelay(config) {
         throw new ApiError(401, '本机 API Key 不正确', 'unauthorized');
       }
 
-      if (req.method === 'POST' && url.pathname === '/v1/lan/enable' && config.ensureLAN) {
+      if (req.method === 'POST' && (
+        (url.pathname === '/v1/lan/enable' && config.ensureLAN) ||
+        (url.pathname === '/v1/lan/disable' && config.disableLAN)
+      )) {
         if (
           req.headers.origin &&
           ![`http://127.0.0.1:${port}`, `http://localhost:${port}`].includes(req.headers.origin)
         ) {
-          throw new ApiError(403, '仅允许本机菜单启动手机入口');
+          throw new ApiError(403, '仅允许本机菜单更改手机入口');
         }
-        json(res, 200, await config.ensureLAN(url.searchParams.get('address') ?? undefined));
+        const disable = url.pathname === '/v1/lan/disable';
+        const address = url.searchParams.get('address') ?? undefined;
+        if ((disable || address !== undefined) && (pending.size || preparing.size || executor?.probeActive)) {
+          throw new ApiError(409, '生成或验证进行中，请结束后再更改局域网设置。', 'lan_busy');
+        }
+        json(res, 200, disable ? await config.disableLAN() : await config.ensureLAN(address));
         return;
       }
 
@@ -337,6 +345,7 @@ export function createRelay(config) {
           nativeContinuationEnabled: config.nativeContinuation === true,
           catalog: {
             state: catalogState,
+            updatedAt: executor?.catalogAt || null,
             models: config.models.map(model => ({
               model,
               capability: modelCapability(executor, model) ?? null,
@@ -353,7 +362,7 @@ export function createRelay(config) {
       }
 
       if (req.method === 'GET' && ['/v1/models', '/v1beta/models'].includes(url.pathname)) {
-        const models = selectableModels(executor, config.models, !!headless);
+        const models = selectableModels(executor, config.models, !!headless, config.modelPreferences);
         json(
           res,
           200,
@@ -442,6 +451,7 @@ export async function main() {
   const relay = createRelay({
     ...config,
     persistExperiments: saveExperimentalConfig,
+    persistModelPreferences: saveModelPreferences,
     diagnosticsPath: fileURLToPath(new URL('diagnostics.log', appRoot)),
   });
   relay.server.on('error', e => {
@@ -454,9 +464,8 @@ export async function main() {
     writeFileSync(pidFile, String(process.pid));
     console.log(
       `Local PG: http://127.0.0.1:${config.port}\nOpenAI Base URL: http://127.0.0.1:${config.port}/v1\n${
-        process.argv.includes('--background')
-          ? 'API Key 保存在 config.json'
-          : `API Key: ${config.apiKey}`
+        process.env.MMDB_API_KEY ? '密钥由 MMDB_API_KEY 提供'
+          : config.apiKey === 'mmdb' ? '默认密钥：mmdb' : '自定义密钥见 config.json 的 apiKey'
       }\n${
         config.executionBackend === 'headless'
           ? '独立运行时模式；账号管理：npm run headless -- manage'

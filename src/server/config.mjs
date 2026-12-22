@@ -1,6 +1,8 @@
-import {existsSync,readFileSync,writeFileSync,renameSync} from 'node:fs';
+import {existsSync,readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {normalizeModel} from './protocol.mjs';
+import {modelPreferences} from './capabilities.mjs';
 import {appRoot} from './paths.mjs';
 import {EXPERIMENT_DEFAULTS,experimentSettings} from '../shared/experiments.js';
 const olderDefaultModels=['gemini-4-argon','gemini-3.8-flash','gemini-3.1-pro-preview','gemini-3.5-flash-lite','gemini-3.6-flash','gemini-3.1-flash-lite','gemini-3-flash-preview'];
@@ -8,7 +10,11 @@ const hydrogenDefaultModels=['gemini-4-argon','gemini-4-hydrogen',...olderDefaul
 export const defaults = Object.freeze({port:8765,apiKey:'mmdb',timeoutMs:180000,toolFirstByteTimeoutMs:1000000,queueTimeoutMs:120000,maxRequestMs:1800000,streamKeepAliveMs:15000,maxContinuations:2,...EXPERIMENT_DEFAULTS,toolPromptStyle:'legacy',models:['gemini-4-argon','gemini-4-hydrogen','gemini-4-neon',...olderDefaultModels.slice(1)]});
 export function readConfig(file = new URL('config.json',appRoot), env = process.env) {
   if(!existsSync(file))writeFileSync(file,JSON.stringify(defaults,null,2)+'\n');
-  const saved=JSON.parse(readFileSync(file,'utf8').replace(/^\uFEFF/,''));
+  return parseConfig(readFileSync(file,'utf8'),env);
+}
+export function parseConfig(text,env = process.env) {
+  const saved=JSON.parse(text.replace(/^\uFEFF/,''));
+  if (!saved || typeof saved!=='object' || Array.isArray(saved))throw Error('config.json 必须是对象');
   const config={...defaults,...saved};
   // Upgrade exact historical defaults in memory, preserving curated lists on disk.
   if(Array.isArray(saved.models)){
@@ -33,14 +39,22 @@ export function readConfig(file = new URL('config.json',appRoot), env = process.
   if(!['legacy','compact'].includes(config.toolPromptStyle))throw Error('toolPromptStyle 必须为 legacy 或 compact');
   if(!Array.isArray(config.models)||!config.models.length)throw Error('models 不能为空');
   config.models=[...new Set(config.models.map(normalizeModel))];
+  if(config.modelPreferences!==undefined)config.modelPreferences=modelPreferences(config.modelPreferences);
   return config;
 }
-export function saveExperimentalConfig(settings,file=new URL('config.json',appRoot)) {
+function saveFields(fields,file) {
   const path=file instanceof URL?fileURLToPath(file):file;
   // Read again on every save so unrelated user edits and credentials survive.
   const current=JSON.parse(readFileSync(path,'utf8').replace(/^\uFEFF/,''));
+  Object.assign(current,fields);
+  const temp=path+'.'+randomUUID()+'.tmp';
+  writeFileSync(temp,JSON.stringify(current,null,2)+'\n',{flag:'wx',mode:0o600});
+  try { renameSync(temp,path); } catch(error) { unlinkSync(temp); throw error; }
+}
+export function saveExperimentalConfig(settings,file=new URL('config.json',appRoot)) {
   experimentSettings(settings);
-  for(const key of Object.keys(EXPERIMENT_DEFAULTS))if(Object.hasOwn(settings,key))current[key]=settings[key];
-  writeFileSync(path+'.tmp',JSON.stringify(current,null,2)+'\n','utf8');
-  renameSync(path+'.tmp',path);
+  saveFields(Object.fromEntries(Object.keys(EXPERIMENT_DEFAULTS).filter(key=>Object.hasOwn(settings,key)).map(key=>[key,settings[key]])),file);
+}
+export function saveModelPreferences(settings,file=new URL('config.json',appRoot)) {
+  saveFields({modelPreferences:modelPreferences(settings)},file);
 }

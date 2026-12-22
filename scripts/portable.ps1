@@ -1,4 +1,4 @@
-﻿param([ValidateSet('menu','check','install','start','lan','stop','restart','status','logs','links','ready','ready-lan','script','update','mode-browser','mode-headless','open-pg-on','open-pg-off','accounts','notes')][string]$Action='menu',[string]$Package='')
+﻿param([ValidateSet('menu','check','install','start','lan','stop','restart','status','logs','links','ready','ready-lan','script','update','mode-browser','mode-headless','open-pg-on','open-pg-off','accounts','notes','doctor','lan-settings','history')][string]$Action='menu',[string]$Package='')
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $OutputEncoding=[Console]::OutputEncoding
@@ -213,13 +213,13 @@ function Show-Menu {
     $taskRuntime=Find-Node
     if($taskRuntime) { if(-not [Console]::IsOutputRedirected) { $env:MEOW_MENU_COLOR='1' }; & $taskRuntime (Join-Path $taskAppRoot 'tools/terminal-view.mjs') home | Out-Host; return }
     Write-Host "`n  MEOW-FM · $(Get-MenuVersion)" -ForegroundColor Yellow
-    Write-Host "  未检测到 Node.js`n`n   1  启动 / 继续使用`n   2  更新全部`n   3  安装 / 更新网页脚本`n   4  连接地址与使用说明`n   5  更多`n   0  退出"
+    Write-Host "  未检测到 Node.js`n`n   1  启动 / 继续使用`n   2  更新全部`n   3  安装 / 更新网页脚本`n   4  连接地址与使用说明`n   5  更多`n   6  一键自检与修复`n   0  退出"
 }
 function Show-More {
     while($true) {
         $taskRuntime=Find-Node
         if($taskRuntime) { if(-not [Console]::IsOutputRedirected) { $env:MEOW_MENU_COLOR='1' }; & $taskRuntime (Join-Path $taskAppRoot 'tools/terminal-view.mjs') more | Out-Host }
-        else { Write-Host "`n   1  独立模式与账号管理`n   2  查看日志`n   3  重启后台`n   4  停止后台`n   5  启动与守护设置`n   6  修复与依赖`n   7  更新说明`n   8  备用安装网页脚本`n   0  返回" }
+        else { Write-Host "`n   1  独立模式与账号管理`n   2  查看日志`n   3  重启后台`n   4  停止后台`n   5  启动与守护设置`n   6  修复与依赖`n   7  更新说明`n   8  备用安装网页脚本`n   9  局域网与密钥`n  10  版本与备份`n   0  返回" }
         $taskMore=Read-Host '请选择'
         if($null -eq $taskMore -or $taskMore -eq '0') { return }
         switch($taskMore) {
@@ -237,7 +237,9 @@ function Show-More {
             } }
             '7' { Invoke-Page { & $script:taskNode (Join-Path $taskAppRoot 'tools/terminal-view.mjs') notes | Out-Host } }
             '8' { Invoke-Page { Open-Script -Manual } }
-            default { Write-Host '请输入 0–8。' }
+            '9' { Invoke-Page { [void](Invoke-Manager 'lan-settings') } }
+            '10' { Invoke-Page { [void](Invoke-Manager 'history') } }
+            default { Write-Host '请输入 0–10。' }
         }
     }
 }
@@ -252,7 +254,7 @@ function Show-Runtime {
         $taskColor='Yellow'; if($taskSummary.ready -and $taskSummary.text -notmatch '后台仍为|选 3 确认|进行中|配置已改变') { $taskColor='Green' }
         foreach($taskLine in ($taskSummary.text -split "`n")) { Write-MenuText "  $taskLine" $taskColor }
         Write-MenuText '  返回菜单时刷新状态，选 4 可查看地址和 LAN。' DarkGray
-    } catch { Write-MenuText '  状态暂不可读 · 选 4 查看详情' Yellow }
+    } catch { Write-MenuText '  状态暂不可读 · 选 6 自检' Yellow }
 }
 function Get-MenuVersion {
     try {
@@ -276,7 +278,8 @@ while($true) {
         '3' { Invoke-Page { Open-Script } }
         '4' { Invoke-Page { [void](Invoke-Manager 'check') } }
         '5' { Show-More }
-        default { Write-Host '请输入 0–5。' }
+        '6' { Invoke-Page { [void](Invoke-Manager 'doctor' -FromMenu) } }
+        default { Write-Host '请输入 0–6。' }
     }
 }
 exit 0

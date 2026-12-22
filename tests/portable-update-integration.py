@@ -26,6 +26,7 @@ with tempfile.TemporaryDirectory(prefix='MMDB portable update ') as scratch:
         port = probe.getsockname()[1]
     config = json.dumps({'port': port, 'apiKey': 'portable-upgrade-test'})
     (app / 'config.json').write_text(config)
+    (app / 'lan-config.json').write_text('{"localOnly":true}')
     (app / 'notes.txt').write_text('user notes remain here')
     env = {
         **os.environ,
@@ -91,6 +92,22 @@ with tempfile.TemporaryDirectory(prefix='MMDB portable update ') as scratch:
         live = (app / 'runtime.pid').read_text()
         run('update', archive)
         assert (app / 'runtime.pid').read_text() == live, 'same-version update restarted the service'
+        assert (backups[0] / '.mmdb-backup.json').is_file()
+        # Exercise the menu and the real manager with a running service. Keep
+        # the simulated old build and local credentials isolated in this ZIP.
+        history = subprocess.run(
+            ['node', str(app / 'tools/portable-manager.mjs'), 'history'],
+            cwd=app, env=env, input=b'3\n1\n', stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=90,
+        )
+        assert history.returncode == 0, history.stdout.decode('utf-8', errors='replace')
+        assert (app / 'runtime.pid').read_text() != live
+        assert json.loads((app / 'package.json').read_text())['version'] == previous_version
+        assert (app / 'config.json').read_text() == config
+        assert json.loads((app / 'lan-config.json').read_text())['localOnly']
+        assert (app / 'notes.txt').read_text() == 'user notes remain here'
+        assert len(list((app / '.updates').glob('backup-*/.mmdb-backup.json'))) == 2
+        assert not list((app / '.updates').glob('stage-*'))
     finally:
         try:
             if (app / 'runtime.pid').exists():
@@ -100,5 +117,5 @@ with tempfile.TemporaryDirectory(prefix='MMDB portable update ') as scratch:
                 holder.communicate(timeout=10)
 
 print(
-    f'PASS: portable {previous_version} upgrade, occupied directory, restart, matching userscript, config, backup and same-version reuse.'
+    f'PASS: portable {previous_version} upgrade, occupied directory, restart, matching userscript, config, backup, same-version reuse and rollback.'
 )

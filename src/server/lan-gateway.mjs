@@ -97,13 +97,14 @@ export function createLANGateway(config) {
 export function main() {
   const core = readConfig();
   const lan = JSON.parse(readFileSync(new URL('lan-config.json', appRoot), 'utf8').replace(/^\uFEFF/, ''));
+  if (lan.localOnly === true) throw Error('已设为仅本机使用，请在「更多 → 9 局域网与密钥」重新启用手机入口。');
   if (!privateIPv4(lan.address) || !privateCIDR(lan.allowedCIDR) || !inCIDR(lan.address, lan.allowedCIDR) || !Number.isInteger(lan.port) || lan.port < 1 || lan.port > 65535 || lan.port === core.port) throw Error('lan-config.json 中的私网地址、私有网段或端口无效');
   const server = createLANGateway({...lan, upstreamPort: core.port, apiKey: core.apiKey});
   const pidFile = new URL('lan-runtime.pid', appRoot);
   server.on('error', error => { console.error(`局域网入口启动失败: ${error.message}`); process.exitCode = 1; });
   server.listen(lan.port, lan.address, () => {
     writeFileSync(pidFile, String(process.pid));
-    console.log(`手机酒馆 Base URL: http://${lan.address}:${lan.port}/v1\n允许网段: ${lan.allowedCIDR}\n${process.argv.includes('--background') ? 'API Key 使用电脑 config.json 中的密钥' : `API Key: ${core.apiKey}`}\n电脑 AI Studio 页面也需要保持运行。`);
+    console.log(`手机酒馆 Base URL: http://${lan.address}:${lan.port}/v1\n允许网段: ${lan.allowedCIDR}\n手机与本机共用密钥。\n电脑 AI Studio 页面也需要保持运行。`);
   });
   process.on('exit', () => { try { if (readFileSync(pidFile, 'utf8') === String(process.pid)) unlinkSync(pidFile); } catch { } });
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { server.closeAllConnections(); server.close(); });

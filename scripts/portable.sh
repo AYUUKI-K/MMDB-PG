@@ -145,18 +145,19 @@ menu_line() {
 }
 show_menu() {
   if command -v node >/dev/null 2>&1; then node tools/terminal-view.mjs home
-  else printf '\n  MEOW-FM · %s\n  未检测到 Node.js\n\n   1  启动 / 继续使用\n   2  更新全部\n   3  安装 / 更新网页脚本\n   4  连接地址与使用说明\n   5  更多\n   0  退出\n' "$1"; fi
+  else printf '\n  MEOW-FM · %s\n  未检测到 Node.js\n\n   1  启动 / 继续使用\n   2  更新全部\n   3  安装 / 更新网页脚本\n   4  连接地址与使用说明\n   5  更多\n   6  一键自检与修复\n   0  退出\n' "$1"; fi
 }
 more_menu() {
   local selected
   while true; do
     if command -v node >/dev/null 2>&1; then node tools/terminal-view.mjs more
-    else printf '\n   1  独立模式与账号管理\n   2  查看日志\n   3  重启后台\n   4  停止后台\n   5  启动与守护设置\n   6  修复与依赖\n   7  更新说明\n   8  备用安装网页脚本\n   0  返回\n'; fi
+    else printf '\n   1  独立模式与账号管理\n   2  查看日志\n   3  重启后台\n   4  停止后台\n   5  启动与守护设置\n   6  修复与依赖\n   7  更新说明\n   8  备用安装网页脚本\n   9  局域网与密钥\n  10  版本与备份\n   0  返回\n'; fi
     read -r -p '请选择：' selected || return 0
     case "${selected%$'\r'}" in
       1) independent_menu;; 2) page run_action logs;; 3) page run_action restart;; 4) page run_action stop;;
-      5) page settings_page;; 6) page repair_page;; 7) page node tools/terminal-view.mjs notes;; 8) page script_page manual;; 0) return;;
-      *) printf '请输入 0–8。\n';;
+      5) page settings_page;; 6) page repair_page;; 7) page node tools/terminal-view.mjs notes;; 8) page script_page manual;;
+      9) page run_action lan-settings;; 10) page run_action history;; 0) return;;
+      *) printf '请输入 0–10。\n';;
     esac
   done
 }
@@ -177,10 +178,10 @@ show_runtime() {
   local state line color
   task_backend=unknown
   if ! command -v node >/dev/null 2>&1; then menu_line 33 '  反代 未启动 · 请先安装 Node.js'; return; fi
-  state=$(node tools/portable-manager.mjs menu-status --text 2>/dev/null) || state='状态暂不可读 · 选择 4 查看详情'
+  state=$(node tools/portable-manager.mjs menu-status --text 2>/dev/null) || state='状态暂不可读 · 选 6 自检'
   case "$state" in *执行后端\ 独立运行时*) task_backend=headless;; esac
   while IFS= read -r line; do
-    color=92; case "$line" in *未启动*|*未就绪*|*未连接*|*未响应*|*待检测*|*不可读*|*选\ 3\ 确认*|*后台仍为*|*个请求*|*选\ 11*|*启动中*|*配置已改变*) color=33;; esac
+    color=92; case "$line" in *未启动*|*未就绪*|*未连接*|*未响应*|*待检测*|*不可读*|*选\ 3\ 确认*|*后台仍为*|*个请求*|*选\ 6*|*启动中*|*配置已改变*) color=33;; esac
     menu_line "$color" "  $line"
   done <<< "$state"
   menu_line 90 '  以上状态在返回菜单时刷新，选 4 可查看地址和 LAN。'
@@ -196,7 +197,7 @@ menu_version() {
   printf '版本未知'
 }
 if [ "$#" -gt 0 ]; then
-  case "$1" in notes) node tools/terminal-view.mjs notes; exit $?;; accounts) accounts_page; exit $?;; check|install|start|lan|stop|restart|status|logs|links|ready|ready-lan|script|update|mode-browser|mode-headless|open-pg-on|open-pg-off) run_action "$@"; exit $?;; *) printf '未知操作。\n'; exit 1;; esac
+  case "$1" in notes) node tools/terminal-view.mjs notes; exit $?;; accounts) accounts_page; exit $?;; check|install|start|lan|stop|restart|status|logs|links|ready|ready-lan|script|update|doctor|lan-settings|history|mode-browser|mode-headless|open-pg-on|open-pg-off) run_action "$@"; exit $?;; *) printf '未知操作。\n'; exit 1;; esac
 fi
 while true; do
   show_menu "$(menu_version)"
@@ -204,7 +205,7 @@ while true; do
   choice=${choice%$'\r'}
   case "$choice" in
     1) page start_page ready;; 2) page update_page;; 3) page script_page;;
-    4) page run_action check;; 5) more_menu;; 0) break;;
-    *) printf '请输入 0–5。\n';;
+    4) page run_action check;; 5) more_menu;; 6) page run_action doctor --menu;; 0) break;;
+    *) printf '请输入 0–6。\n';;
   esac
 done

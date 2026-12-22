@@ -7,7 +7,16 @@ const colored=(process.stdout.isTTY||process.env.MEOW_MENU_COLOR==='1')&&!('NO_C
 const esc=String.fromCharCode(27);
 const paint=(key,value)=>colored?`${esc}[38;2;${colors[key]}m${value}${esc}[0m`:value;
 const row=(key,label)=>console.log('   '+paint('key',key)+'  '+paint('ink',label));
-export function releaseNotes(){console.log(`MEOW-FM · 2.1.1
+export function releaseNotes(){console.log(`MEOW-FM · 2.2.0
+
+• 主菜单选 6 自检，可复制脱敏报告、安全归档过期运行记录。菜单会自动处理能确认已失效的锁。
+• Meow 面板的「酒馆模型列表」支持刷新目录、收藏排序和筛选模型类型与思考档位。保存后请在酒馆重新获取模型列表。
+• 生成时显示正文与思考字符数、续写进度、上游请求次数和最近收到数据的时间。可在面板停止当前生成。
+• 激活失败会保留原因。注册超时会自动重试，并与密钥错误分开提示。
+• 更多 → 9 可设为仅本机使用、换网卡、显示手机地址二维码，或在后台停止时生成随机密钥。
+• 更多 → 10 可查看备份、设置保留数量、清理或回退。无校验清单的旧备份会保留。网页模式更新后请在油猴确认脚本并刷新 AI Studio。
+
+2.1.1：
 
 • 修复重启设备后旧进程号被其他程序复用，导致菜单无法启动或更新的问题。
 • 本机端口空闲时直接选 1 启动。端口被占用时会显示端口号，请回原启动目录核对后台。菜单不会结束归属不明的进程。
@@ -98,11 +107,11 @@ async function main(){
   const manager=createManager({root});const version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url))).version;
   console.log('\n  '+paint('title',`MEOW-FM · v${version}`));console.log('  '+paint('line','────────────────────────────────'));
   if(mode==='more'){
-    for(const [i,label]of ['独立模式与账号管理','查看日志','重启后台','停止后台','启动与守护设置','修复与依赖','更新说明','备用安装网页脚本'].entries())row(String(i+1),label);
+    for(const [i,label]of ['独立模式与账号管理','查看日志','重启后台','停止后台','启动与守护设置','修复与依赖','更新说明','备用安装网页脚本','局域网与密钥','版本与备份'].entries())row(String(i+1),label);
   }else{
     try{const info=await manager.status(),summary=menuStatus(info);console.log('  '+paint(summary.ready?'good':'muted',summary.text.replaceAll('\n','\n  ')));}
-    catch{console.log('  '+paint('muted','状态暂不可读 · 选 4 检查连接'));}
-    console.log('');for(const [i,label]of ['启动 / 继续使用','更新全部','安装 / 更新网页脚本','连接地址与使用说明','更多'].entries())row(String(i+1),label);
+    catch{console.log('  '+paint('muted','状态暂不可读 · 选 6 自检'));}
+    console.log('');for(const [i,label]of ['启动 / 继续使用','更新全部','安装 / 更新网页脚本','连接地址与使用说明','更多','一键自检与修复'].entries())row(String(i+1),label);
   }
   console.log('');row('0',mode==='more'?'返回':'退出');console.log('  '+paint('line','────────────────────────────────'));
 }

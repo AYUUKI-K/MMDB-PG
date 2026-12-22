@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { ApiError } from './errors.mjs';
-import { decodeModelCatalog } from './capabilities.mjs';
+import { CATALOG_TTL_MS, decodeModelCatalog, modelMenu } from './capabilities.mjs';
 import { createPageLiveness } from './page-liveness.mjs';
 import { same, validHost, validOrigin } from './http-helpers.mjs';
 
@@ -16,6 +16,36 @@ export function attachWebSocketBridge({
   requestTotals,
 }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
+  const menuFor = (ws, preferences = config.modelPreferences) =>
+    modelMenu(ws, config.models, false, preferences).menu;
+  const sendMenu = (ws, extra = {}) => {
+    if (ws.panelVersion === 1) {
+      send(ws, { type: 'model-menu', connectionId: ws.connectionId, modelMenu: menuFor(ws), ...extra });
+    }
+  };
+
+  function saveMenu(ws, preferences) {
+    let menu;
+    try {
+      if (!preferences) throw Error();
+      menu = menuFor(ws, preferences);
+    } catch {
+      sendMenu(ws, { saved: false, error: { message: '模型列表设置无效，请检查收藏和显示范围。' } });
+      return;
+    }
+    if (menu.fallback) {
+      sendMenu(ws, { saved: false, error: { message: '没有可显示的模型，请检查收藏或开启普通模型。' } });
+      return;
+    }
+    try {
+      config.persistModelPreferences?.(menu.preferences);
+    } catch {
+      sendMenu(ws, { saved: false, error: { message: '无法写入模型列表设置，原设置保持不变。' } });
+      return;
+    }
+    config.modelPreferences = menu.preferences;
+    sendMenu(ws, { saved: true });
+  }
 
   server.on('upgrade', (req, socket, head) => {
     const port = server.address()?.port;
@@ -80,6 +110,7 @@ export function attachWebSocketBridge({
       ? msg.clientVersion
       : null;
     ws.protocolVersion = msg.protocolVersion === 2 ? 2 : 1;
+    ws.panelVersion = ws.protocolVersion === 2 && msg.panelVersion === 1 ? 1 : 0;
     ws.sessionRevision = -1;
 
     send(ws, {
@@ -87,6 +118,7 @@ export function attachWebSocketBridge({
       protocolVersion: ws.protocolVersion,
       connectionId: ws.connectionId,
       experiments: experiments(ws),
+      ...(ws.panelVersion ? { panelVersion: 1, modelMenu: menuFor(ws) } : {}),
       requestTotals,
     });
     if (ws.protocolVersion === 2 && msg.pageHeartbeat === 1) {
@@ -127,6 +159,7 @@ export function attachWebSocketBridge({
     ws.sessionRevision = msg.sessionRevision;
     // Replace only a fully decoded catalog. A same-session failure neither
     // erases valid evidence nor extends its expiry; changed sessions stay empty.
+    let error;
     if (msg.type === 'model-catalog') {
       try {
         ws.catalog = decodeModelCatalog(msg.raw);
@@ -134,14 +167,16 @@ export function attachWebSocketBridge({
         ws.catalogState = 'ready';
       } catch {
         if (!ws.catalog) ws.catalogState = 'invalid';
+        error = { message: '模型目录解析失败，请稍后重新刷新。' };
       }
     }
+    sendMenu(ws, error ? { error } : {});
     sendExperiments();
   }
 
   wss.on('connection', ws => {
     let registered = false;
-    const deadline = setTimeout(() => ws.close(1008, 'Registration timeout'), 5000);
+    const deadline = setTimeout(() => ws.close(4007, 'Registration timeout'), 5000);
     ws.alive = true;
     ws.on('pong', () => {
       ws.alive = true;
@@ -154,7 +189,7 @@ export function attachWebSocketBridge({
       try {
         msg = JSON.parse(data.toString());
       } catch {
-        ws.close(1008, 'Invalid JSON');
+        ws.close(1007, 'Invalid JSON');
         return;
       }
 
@@ -163,6 +198,20 @@ export function attachWebSocketBridge({
         return;
       }
       if (state.getExecutor() !== ws) return;
+
+      if (msg?.type === 'model-menu:set' || msg?.type === 'generation:cancel') {
+        if (ws.panelVersion !== 1 || msg.connectionId !== ws.connectionId) return;
+        if (msg.type === 'model-menu:set') {
+          saveMenu(ws, msg.preferences);
+          return;
+        }
+        const active = state.pending.get(msg.requestId);
+        if (active?.owner === ws && typeof msg.logicalRequestId === 'string' &&
+            active.logicalRequestId === msg.logicalRequestId) {
+          active.abort(new ApiError(499, '已从 Meow 面板停止本次生成。', 'panel_cancelled'));
+        }
+        return;
+      }
 
       if (msg?.type === 'page-pong') {
         if (msg.connectionId === ws.connectionId) {
@@ -220,6 +269,13 @@ export function attachWebSocketBridge({
     for (const ws of wss.clients) {
       if (!ws.alive) ws.terminate();
       else {
+        // A failed periodic refresh must not leave the panel showing expired
+        // model counts while the two HTTP lists have reverted to defaults.
+        if (ws.panelVersion === 1 && ws.catalogState === 'ready' &&
+            Date.now() - ws.catalogAt >= CATALOG_TTL_MS) {
+          ws.catalogState = 'stale';
+          sendMenu(ws);
+        }
         ws.alive = false;
         ws.ping();
       }

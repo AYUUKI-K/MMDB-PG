@@ -1,17 +1,17 @@
 import {createInterface} from 'node:readline';
 import {chooseLAN,lanCandidates,localLANInterfaces} from '../src/server/lan-address.mjs';
 
-export async function guideLAN(enable,{input=process.stdin,print=console.log,interfaces=localLANInterfaces()}={}) {
+export async function guideLAN(enable,{input=process.stdin,print=console.log,interfaces=localLANInterfaces(),lines,manual=false}={}) {
   print('本机入口已就绪。在另一台设备上使用酒馆时，才需要设置局域网地址。');
   const candidates=lanCandidates(interfaces);
   if(candidates.length)print('请选择运行 MMDB 的这台设备正在使用的 Wi-Fi 或有线网卡，也可以直接输入它的 IPv4。');
   else print('请在运行 MMDB 的设备上打开网络设置，输入当前 Wi-Fi 或有线网络的 IPv4。');
   for(const [index,row] of candidates.entries())print(`  ${index+1}  ${row.address}（${row.name}）`);
-  print('只在本机使用可直接按回车或输入 0。');
-  const lines=createInterface({input,terminal:false,crlfDelay:Infinity});
+  print(manual?'按回车或输入 0 保留原设置。':'本次跳过可按回车或输入 0。要一直仅在本机使用，请选「更多 → 9 局域网与密钥 → 1」。');
+  const reader=lines??createInterface({input,terminal:false,crlfDelay:Infinity});
   try{
     print(candidates.length?'请输入网卡编号或本设备 IPv4：':'请输入本设备 IPv4（例如 192.168.1.38）：');
-    for await(const line of lines){
+    for await(const line of reader){
       const value=line.trim();
       if(!value||value==='0')break;
       const selection=/^[1-9]\d*$/.test(value)?candidates[Number(value)-1]?.address:value;
@@ -28,6 +28,6 @@ export async function guideLAN(enable,{input=process.stdin,print=console.log,int
       if(!phone.needsAddress)return;
       print('请核对本设备网络设置中的 IPv4，重新输入或输入 0 跳过：');
     }
-    print('已选择本机使用。以后要连接其他设备，回菜单选 1 即可。');
-  }finally{lines.close();}
+    print(manual?'已保留原设置。':'本次已跳过。以后要连接其他设备，回菜单选 1 即可。');
+  }finally{if(!lines)reader.close();}
 }

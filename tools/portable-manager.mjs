@@ -17,7 +17,7 @@ export function menuStatus(info) {
   const browser=headless?'unused':backend!=='running'?'unknown':info.executorOnline!==true?'disconnected':info.page?.state==='unresponsive'?'unresponsive':'connected';
   const notices=[];
   if(backend==='running'&&Number.isSafeInteger(info.pending)&&info.pending>0)notices.push(`进行中 ${info.pending} 个请求 · 停止或更新前请先结束生成`);
-  if(backend==='running'&&info.connections?.available===false)notices.push(info.connections.needsAddress?'跨设备连接（可选）· 选 1 设置局域网地址':'局域网入口需要处理 · 选 4 查看原因');
+  if(backend==='running'&&info.connections?.available===false&&!info.connections.localOnly)notices.push(info.connections.needsAddress?'跨设备连接（可选）· 选 1 设置局域网地址':'局域网入口需要处理 · 更多 → 9 重新配置');
   const version=value=>/^\d+\.\d+\.\d+$/.test(value??'');
   const executorVersion=typeof info.executorVersion==='string'?info.executorVersion.replace(/^mmdb-/,''):info.executorVersion;
   if(backend==='running'&&version(info.version)&&version(info.serviceVersion)&&info.serviceVersion!==info.version)notices.push(`后台仍为 v${info.serviceVersion} · 结束生成后更多 → 重启后台`);
@@ -31,8 +31,10 @@ export function menuStatus(info) {
     const count=Number.isSafeInteger(runtime?.enabledAccounts)?` · 已启用 ${runtime.enabledAccounts} 个账号`:'';
     detail=`执行后端 独立运行时 · ${state}${count}\n账号池 ${runtime?.strategy==='round-robin'?'逐请求轮询':'优先用完当前账号'} · 更多 → 独立模式与账号管理`;
   }else detail=`网页模式 · 浏览器脚本 ${browser==='unknown'?'待检测':browser==='disconnected'?'未连接 · 已安装则打开 AI Studio 点击 Meow；首次安装选 3':browser==='unresponsive'?'页面暂未响应 · 请切回 AI Studio':'已连接'}`;
-  return {backend,browser,executionBackend,ready:backend==='running'&&(headless?info.runtime?.ready===true&&info.executorOnline===true:browser==='connected'),mode:info.running?(info.mode==='lan'?'lan':'local'):'none',
-    text:[`反代 ${backend==='stopped'?'未启动':backend==='unavailable'?'进程存在 · 服务暂未就绪':'运行中'} · ${info.running?(info.mode==='lan'?'本机与局域网入口已开启':'本机入口已开启'):'选 1 启动；首次安装网页脚本选 3'}`,detail,...notices].join('\n')};
+  const next=backend==='unavailable'?'选 6 自检':backend==='stopped'?(headless?'选 1 启动':'选 1 启动；首次安装网页脚本选 3'):
+    info.connections?.localOnly?'仅本机 · 更多 → 9 管理局域网':info.mode==='lan'?'本机与局域网入口已开启':'本机入口已开启';
+  return {backend,browser,executionBackend,ready:backend==='running'&&(headless?info.runtime?.ready===true&&info.executorOnline===true:browser==='connected'),mode:backend==='running'?(info.mode==='lan'?'lan':'local'):'none',
+    text:[`反代 ${backend==='stopped'?'未启动':backend==='unavailable'?'进程存在 · 服务暂未就绪':'运行中'} · ${next}`,detail,...notices].join('\n')};
 }
 const defaultRoot=fileURLToPath(new URL('../',import.meta.url));
 const readJSON=file=>JSON.parse(readFileSync(file,'utf8').replace(/^\uFEFF/,''));
@@ -137,7 +139,7 @@ export function dependencyState(root=defaultRoot) {
 }
 export function createManager({root=defaultRoot,env=process.env,inspect=inspectProcess,signal=(pid)=>process.kill(pid,'SIGTERM'),fetchStatus,fetchRuntimeStatus}={}) {
   root=realpathSync(root);
-  const path=name=>join(root,name),lockPath=path('.manager.lock');
+  const path=name=>join(root,name);
   const manifest=()=>{const data=readJSON(path('package.json'));if(data.name!=='mmdb-pg')throw Error('当前目录不是 MMDB 便携包。');return data;};
   const settings=()=>{
     const data=existsSync(path('config.json'))?readJSON(path('config.json')):{};
@@ -179,11 +181,9 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
     if(!response.ok)throw Error('无法验证后台状态；请检查端口与密钥，或在原启动窗口停止。');
     const data=await response.json();if(!Number.isInteger(data.pending)||!Array.isArray(data.active))throw Error('端口上的服务状态不是预期格式。');return data;
   };
-  async function locked(action) {
-    let fd;
-    try{fd=openSync(lockPath,'wx');writeFileSync(fd,String(process.pid));}
-    catch(error){if(error.code==='EEXIST')throw Error('已有菜单操作，或上次异常退出留下 .manager.lock。请确认其他菜单已关闭后移除该文件。');throw error;}
-    try{return await action();}finally{closeSync(fd);unlinkSync(lockPath);}
+  async function locked(action,options) {
+    const {withManagerLock}=await import('./manager-lock.mjs');
+    return withManagerLock(root,action,options);
   }
   function runNode(script,args=[]) {
     const result=spawnSync(process.execPath,[path(script),...args],{cwd:root,env,stdio:'inherit',windowsHide:true});
@@ -210,7 +210,14 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
     if(service){
       info.running=true;info.pid=service.pid;
       info.mode=service.record.args?.includes('--lan')||/(?:^|\s)--lan(?:\s|$)/.test(service.record.commandLine??'')?'lan':'local';
-      try{const remote=await statusRequest();info.pending=remote.pending;info.executorOnline=remote.executorOnline;info.executorVersion=remote.executorVersion;info.serviceVersion=remote.version;info.page=remote.page;info.executionBackend=remote.executionBackend==='headless'?'headless':'browser';info.runtime=remote.runtime;info.connections=remote.connections;if(remote.connections)info.mode=remote.connections.available?'lan':'local';}
+      try{
+        const remote=await statusRequest();
+        info.pending=remote.pending;info.executorOnline=remote.executorOnline;info.executorVersion=remote.executorVersion;
+        info.serviceVersion=remote.version;info.page=remote.page;info.catalogState=remote.catalog?.state;
+        info.executionBackend=remote.executionBackend==='headless'?'headless':'browser';
+        info.runtime=remote.runtime;info.connections=remote.connections;
+        if(remote.connections)info.mode=remote.connections.available?'lan':'local';
+      }
       catch(error){info.statusError=error.message;}
     }
     if(info.executionBackend==='headless'&&!info.runtime){
@@ -227,19 +234,30 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
     if(info.runtime){const {online,state,ready,enabledAccounts,accountState,readyAccounts,authRequiredAccounts,coolingAccounts,strategy,autoRecover,runWanted}=info.runtime;info.runtime={online,state,ready,enabledAccounts,accountState,readyAccounts,authRequiredAccounts,coolingAccounts,strategy,autoRecover,runWanted};}
     return info;
   }
-  async function enableLAN(address) {
+  async function changeLAN(action,address) {
     const {port,apiKey}=settings();
-    const url=new URL(`http://127.0.0.1:${port}/v1/lan/enable`);
+    const url=new URL(`http://127.0.0.1:${port}/v1/lan/${action}`);
     if(address!==undefined)url.searchParams.set('address',address);
     const result=await fetch(url,{method:'POST',headers:{Authorization:`Bearer ${apiKey}`},signal:AbortSignal.timeout(5000)});
+    if(result.status===409)throw Error('生成或验证进行中，请结束后再更改局域网设置。');
     if(!result.ok)throw Error('手机入口检查失败，本机后台保持运行；请查看日志。');
-    return result.json();
+    const connections=await result.json();
+    if(address!==undefined&&connections.available&&connections.address!==address.split('/')[0])throw Error('后台未切换到指定网卡，请先重启后台再试。');
+    return connections;
   }
-  async function startUnlocked(lan=false,{portWaitMs=0}={}) {
+  const enableLAN=address=>changeLAN('enable',address);
+  const disableLAN=()=>changeLAN('disable');
+  const lanSettings=async options=>{
+    const {lanMenu}=await import('./lan-settings.mjs');
+    return lanMenu({root,env,status,enableLAN,disableLAN,locked},options);
+  };
+  async function startUnlocked(lan=false,{portWaitMs=process.platform==='win32'?1200:0}={}) {
     manifest();if(await owned({allowReusedPid:true})){
       const current=await statusRequest();
       if(current.connections){
-        const phone=await enableLAN();if(!phone.available)console.log(phone.message??'手机入口暂不可用，本机继续运行。');
+        if(!current.connections.localOnly&&!current.connections.available&&!current.pending){
+          const phone=await enableLAN();if(!phone.available&&!phone.localOnly)console.log(phone.message??'手机入口暂不可用，本机继续运行。');
+        }
       }else console.log('旧版后台仍在运行；结束生成后选「更多 → 重启后台」启用统一连接。');
       console.log('后台已运行，继续使用。');return;
     }
@@ -299,9 +317,16 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
   const ready=(lan=false)=>locked(()=>readyUnlocked(lan));
   async function menuReady(lan=false,menuOptions){
     const state=await ready(lan);
-    if(state.connections?.needsAddress){
+    if(state.connections?.needsAddress&&!state.connections.localOnly&&!state.pending){
       const {guideLAN}=await import('./lan-menu.mjs');
-      await guideLAN(enableLAN,menuOptions);
+      await guideLAN(address=>locked(async()=>{
+        const current=await statusRequest();
+        if(!current.connections?.needsAddress||current.connections.localOnly||current.pending||
+           state.requestTotals?.startedAt!==current.requestTotals?.startedAt){
+          throw Error('后台或局域网设置已变化，请重新选 1。');
+        }
+        return enableLAN(address);
+      }),menuOptions);
     }
   }
   const scriptURL=()=>`http://127.0.0.1:${settings().port}/local-pg.user.js?v=${manifest().version}`;
@@ -335,7 +360,7 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
     }
     throw Error('后台尚未退出，请在原启动窗口停止；没有强制结束其他程序。');
   }
-  const stop=()=>locked(stopUnlocked);
+  const stop=()=>locked(stopUnlocked,{allowInterrupted:true});
   const restart=()=>locked(async()=>{
     const previous=await status();
     if(previous.statusError)throw Error('当前服务状态不可读，未重启；请更多 → 查看日志');
@@ -346,17 +371,17 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
       const state=await readyUnlocked(previous.mode==='lan',{portWaitMs:5000});
       if(wasOpen){const {ensureManager}=await import('./headless-portal.mjs');await ensureManager(dataDirectoryFor(root));}
       console.log('一键重启完成；配置、账号凭证与运行时已保留。');
-      if(wasOpen)console.log('账号管理已重新加载，请选 3 打开新的管理入口。');
+      if(wasOpen)console.log('账号管理已重新加载，请选「更多 → 独立模式与账号管理 → 3」打开新的管理入口。');
       printLinks({lan:state.connections?.available??(previous.mode==='lan'),connections:state.connections,executionBackend:state.executionBackend});
       return state;
-    }catch(error){throw Error('重启未全部完成；配置与凭证已保留，请更多 → 查看日志，再选 1 启动、11 打开账号管理',{cause:error});}
+    }catch(error){throw Error('重启未全部完成，配置与凭证已保留。请到「更多 → 查看日志」检查，再选 1 启动。账号管理在「更多 → 独立模式与账号管理 → 3」。',{cause:error});}
   });
   const setBackend=mode=>locked(async()=>{
     if(!existsSync(path('config.json'))){const {readConfig}=await import('../src/server/config.mjs');readConfig(path('config.json'),{});}
     const changed=await changeBackend(mode,{status,read:()=>readFileSync(path('config.json'),'utf8'),write:writeConfig,stop:stopUnlocked,start:readyUnlocked,
       prepare:async target=>{if(target==='headless'){const {installRuntime}=await import('./headless-install.mjs');await installRuntime(dataDirectoryFor(root));const {ensureRuntime}=await import('../src/server/headless-runtime.mjs');await ensureRuntime(dataDirectoryFor(root));}}
     });
-    console.log(`${changed?'已切换为':'当前已是'}${mode==='headless'?'独立模式；无需 Meow，账号管理选 3。':'网页模式；在 AI Studio 激活会话后使用。'}`);
+    console.log(`${changed?'已切换为':'当前已是'}${mode==='headless'?'独立模式；无需 Meow，账号管理在「更多 → 独立模式与账号管理 → 3」。':'网页模式；在 AI Studio 激活会话后使用。'}`);
     if(!(await status()).running)console.log('模式已保存，选择 1 启动。');
   });
   const setOpenPlayground=enabled=>locked(()=>{
@@ -364,13 +389,25 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
     config.openPlaygroundOnStart=enabled===true;writeConfig(JSON.stringify(config,null,2)+'\n');
     console.log(`启动后自动打开 AI Studio Playground：${enabled?'开启':'关闭'}。`);
   });
-  const update=(source)=>locked(async()=>{
-    const {updatePortable}=await import('./release-update.mjs');
+  function updateOperations(){
     let reopen=false;
     const stopUpdate=async()=>{await stopUnlocked({allowReusedPid:true});if(existsSync(path('runtime-manager/src/portal.mjs'))){const {stopManagerWorkers}=await import('./manager-update.mjs');reopen=(await stopManagerWorkers(root,{inspect,signal})).wasOpen||reopen;}};
     const startUpdate=async lan=>{await readyUnlocked(lan);if(reopen){const {ensureManager}=await import('./headless-portal.mjs');await ensureManager(dataDirectoryFor(root));}};
-    return updatePortable({root,env,source,status,stop:stopUpdate,start:startUpdate,prepareScript:prepareScriptUnlocked});
+    return {root,env,status,stop:stopUpdate,start:startUpdate,prepareScript:prepareScriptUnlocked};
+  }
+  const update=(source)=>locked(async()=>{
+    const {updatePortable}=await import('./release-update.mjs');
+    return updatePortable({...updateOperations(),source});
   });
+  const history=async()=>{
+    const {historyMenu}=await import('./update-history.mjs');
+    const {rollbackPortable}=await import('./release-update.mjs');
+    return historyMenu({root,locked,rollback:id=>rollbackPortable({...updateOperations(),id})});
+  };
+  const doctor=async options=>{
+    const {doctorMenu}=await import('./doctor.mjs');
+    return doctorMenu({root,env,status,settings,inspect,locked,manifest,dependencyState,loopbackPortFree,commandBelongsToRoot},options);
+  };
   async function playgroundTarget({pause=delay,attempts=7}={}) {
     const service=await owned();if(!service)throw Error('后台未运行，未打开 Playground。');
     // Existing userscripts retry every two seconds. Give a just-started relay a
@@ -390,7 +427,7 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
     const {port,apiKey}=settings();
     if(executionBackend==='browser')console.log(`本机脚本安装：http://127.0.0.1:${port}/local-pg.user.js?v=${manifest().version}`);
     else console.log('本机账号管理：更多 → 独立模式与账号管理（仅在此设备打开）');
-    console.log(`本机酒馆 / Bot 地址：http://127.0.0.1:${port}/v1\n密钥：${apiKey==='mmdb'?'mmdb':'已自定义，见本目录 config.json'}\n本机和手机共用密钥，默认值为 mmdb。`);
+    console.log(`本机酒馆 / Bot 地址：http://127.0.0.1:${port}/v1\n密钥：${env.MMDB_API_KEY?'由 MMDB_API_KEY 指定':apiKey==='mmdb'?'mmdb':'已自定义，见本目录 config.json'}\n本机和手机共用密钥，默认值为 mmdb。`);
     if(connections?.available===false)console.log(connections.message??'手机入口暂未启动，请选 4 查看原因。');
     if(lan)try{
       const config=connections??readJSON(path('lan-config.json'));
@@ -405,14 +442,17 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
     const lines=readFileSync(path(name),'utf8').split(/\r?\n/).slice(-40).map(line=>line.replace(/^(?:密钥|API Key)[:：].*$/,'密钥：[已隐藏]'));
     console.log(lines.join('\n').replaceAll(secret,'[已隐藏]'));
   }}
-  return {install,status,start,ready,menuReady,prepareScript,update,restart,playgroundTarget,playgroundOpened,setBackend,setOpenPlayground,stop,logs,printLinks,scriptURL};
+  return {install,status,start,ready,menuReady,prepareScript,update,history,doctor,lanSettings,restart,playgroundTarget,playgroundOpened,setBackend,setOpenPlayground,stop,logs,printLinks,scriptURL};
 }
 export async function main(action=process.argv[2]??'status') {
   if(Number(process.versions.node.split('.')[0])<22)throw Error(`需要 Node.js 22+，官方下载：${NODE_DOWNLOAD}`);
   const manager=createManager();
+  if(action==='doctor')return manager.doctor({interactive:process.argv.includes('--menu'),repair:process.argv.includes('--repair')});
+  if(action==='history')return manager.history();
+  if(action==='lan-settings')return manager.lanSettings();
   if(action==='menu-status'){
     try{const summary=menuStatus(await manager.status());console.log(process.argv[3]==='--text'?summary.text:JSON.stringify(summary));}
-    catch{const text='反代 状态暂不可读 · 选择 4 查看详情';console.log(process.argv[3]==='--text'?text:JSON.stringify({backend:'unknown',executionBackend:'unknown',ready:false,mode:'none',text}));}
+    catch{const text='反代 状态暂不可读 · 选 6 自检';console.log(process.argv[3]==='--text'?text:JSON.stringify({backend:'unknown',executionBackend:'unknown',ready:false,mode:'none',text}));}
     return;
   }
   if(action==='install')return manager.install();
@@ -430,7 +470,11 @@ export async function main(action=process.argv[2]??'status') {
   if(action==='script-url'){console.log((await manager.status()).executionBackend==='headless'?'headless':manager.scriptURL());return;}
   if(action==='playground-target'){console.log(await manager.playgroundTarget());return;}
   if(action==='playground-opened')return manager.playgroundOpened();
-  if(action==='links'){const info=await manager.status();return manager.printLinks({lan:info.running&&info.mode==='lan',connections:info.connections,executionBackend:info.executionBackend});}
+  if(action==='links'){
+    const info=await manager.status();
+    if(info.statusError){console.log('连接地址暂未验证，选 6 自检。');return;}
+    return manager.printLinks({lan:info.running&&info.mode==='lan',connections:info.connections,executionBackend:info.executionBackend});
+  }
   if(action==='status'||action==='check'){
     const info=await manager.status();
     console.log(`MEOW-FM 文件版本：${info.version}\n目录：${info.root}\nNode.js：${process.version}\n项目依赖：${info.dependency.ready?'已就绪':'未就绪，请选择安装 / 修复'}\n后台：${info.running?'运行中，PID '+info.pid:'未运行'}\n本机端口：${info.port}`);
@@ -443,10 +487,11 @@ export async function main(action=process.argv[2]??'status') {
       if(info.running&&!info.statusError&&!info.executorOnline)console.log('下一步：切回 AI Studio，登录并点击 Meow；首次安装或更新脚本选 3。');
       if(!info.running)console.log('下一步：选 1 启动；首次安装网页脚本也可直接选 3。');
     }
+    if(info.statusError){console.log('连接地址暂未验证，选 6 自检。');return;}
     manager.printLinks({lan:info.running&&info.mode==='lan',connections:info.connections,executionBackend:info.executionBackend});
     if(info.mode==='lan')console.log('本机酒馆使用本机地址，其他设备上的酒馆使用上方「手机酒馆地址」。');
-    if(!info.running)console.log('选 1 启动后可查看手机地址。网页模式的 AI Studio 和 Meow 留在运行后台的设备上。');
-    else if(info.connections?.available===false&&!info.connections.needsAddress)console.log('处理上方提示后，选 1 重试局域网入口。本机入口可继续使用。');
+    if(!info.running)console.log('选 1 启动后可查看连接地址。');
+    else if(info.connections?.available===false&&!info.connections.localOnly&&!info.connections.needsAddress)console.log('处理上方提示后，选 1 重试局域网入口。本机入口可继续使用。');
     if(info.running&&!info.statusError)console.log('可以退出菜单，后台会继续运行。');
     return;
   }

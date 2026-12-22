@@ -7,7 +7,7 @@ const manifest=JSON.parse(readFileSync(new URL('package.json',base),'utf8'));
 if(manifest.version!==MMDB_VERSION)throw Error('package.json and src/shared/version.js must have the same version');
 mkdirSync(output,{recursive:true});
 const browserModule=name=>readFileSync(new URL('src/'+name,base),'utf8').replace(/^import .* from ['"].+['"];?\r?$/gm,'').replace(/^export /gm,'');
-const modules=['shared/version.js','shared/experiments.js','browser/tavern-theme.js','browser/status-pip.js','browser/panel-window.js','browser/panel.js','browser/session.js','browser/recovery.js','browser/keep-alive.js','browser/audio-keep-alive.js','browser/executor.js','browser/bootstrap.js'].map(browserModule);
+const modules=['shared/version.js','shared/experiments.js','browser/tavern-theme.js','browser/status-pip.js','browser/panel-window.js','browser/model-menu.js','browser/panel.js','browser/session.js','browser/recovery.js','browser/keep-alive.js','browser/audio-keep-alive.js','browser/executor.js','browser/bootstrap.js'].map(browserModule);
 const header=`// ==UserScript==
 // @name         MMDB 本地桥
 // @namespace    mmdb.local.bridge
@@ -34,7 +34,7 @@ const header=`// ==UserScript==
 // ==/UserScript==
 `;
 writeFileSync(new URL('local-pg.user.js',output),header+'\n(function(){\n"use strict";\n'+modules.join('\n')+'\nif(location.hostname==="aistudio.google.com")bootBridge(()=>startMMDB({port:"__LOCAL_PG_PORT__",key:"__LOCAL_PG_KEY__"}));else startTavernThemeSync();\n})();\n');
-const panel=['shared/experiments.js','browser/panel.js'].map(browserModule).join('\n');
+const panel=['shared/experiments.js','browser/model-menu.js','browser/panel.js'].map(browserModule).join('\n');
 const floating=['browser/status-pip.js','browser/panel-window.js'].map(browserModule).join('\n');
 const theme=browserModule('browser/tavern-theme.js');
 writeFileSync(new URL('preview.html',output),panelPreview(MMDB_VERSION,panel,floating,theme));

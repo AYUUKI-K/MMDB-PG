@@ -24,10 +24,14 @@ export function startMMDB(options = {}) {
     if (typeof GM_setValue === 'function') GM_setValue(`mmdb.${key}`, value);
   };
 
-  let key = saved('key', options.key?.startsWith('__') ? 'mmdb' : options.key || 'mmdb');
+  // A random base64url key may also begin with two underscores.
+  let key = saved('key', /^__LOCAL_PG_KEY_{2}$/.test(options.key) ? 'mmdb' : options.key || 'mmdb');
   let activeRequest;
   let activeLogicalRequest;
+  let generation;
+  let cancelTimer;
   let experimentTimer;
+  let menuSaveTimer;
   let activationController;
   let activating = false;
   void clearRetiredEmailSuggestions();
@@ -37,7 +41,9 @@ export function startMMDB(options = {}) {
   let takeoverConnectionId = null;
   let socket;
   let reconnectTimer;
+  let registrationRetries = 0;
   let catalogTimer;
+  let catalogReplyTimer;
   let catalogController;
   let wakeLock;
   let wakePending = false;
@@ -58,12 +64,13 @@ export function startMMDB(options = {}) {
           return;
         }
         connectionBlock = null;
+        registrationRetries = 0;
         takeoverConnectionId = null;
         activating = true;
         activationController = new page.AbortController();
         clearTimeout(reconnectTimer);
         disconnect();
-        ui.update({ activating: true, error: '' });
+        ui.update({ activating: true, error: '', activationError: '' });
         try {
           await session.activate(activationController.signal);
           if (!stopped) {
@@ -72,7 +79,10 @@ export function startMMDB(options = {}) {
           }
         } catch (error) {
           if (!stopped) {
-            ui.update({ error: error.message || '激活未完成，请检查 AI Studio 页面。' });
+            // The backend probe in finally must not erase a Playground failure.
+            const activationError = error.message || '激活未完成，请检查 AI Studio 页面。';
+            ui.update({ activationError });
+            ui.addEvent(`激活未完成 · ${activationError}`);
           }
         } finally {
           activating = false;
@@ -87,6 +97,7 @@ export function startMMDB(options = {}) {
         if (jobs.size || activating) return;
         const target = takeoverConnectionId;
         connectionBlock = null;
+        registrationRetries = 0;
         takeoverConnectionId = null;
         clearTimeout(reconnectTimer);
         disconnect();
@@ -97,6 +108,7 @@ export function startMMDB(options = {}) {
         key = value;
         persist('key', value);
         connectionBlock = null;
+        registrationRetries = 0;
         takeoverConnectionId = null;
         disconnect();
         connect();
@@ -118,6 +130,41 @@ export function startMMDB(options = {}) {
       },
       resumeAudio: () => silentAudio.ensure({ gesture: true }),
       resume: () => resume(),
+      refreshCatalog: () => refreshCatalog(socket, true),
+      saveModelMenu: preferences => {
+        if (!socket?.panelVersion || socket.readyState !== 1 || menuSaveTimer || jobs.size) {
+          ui.update({ menuError: '请等本轮生成结束、后台连接就绪后再保存。' });
+          return;
+        }
+        ui.update({ menuSaving: true, menuError: '' });
+        tell(socket, { type: 'model-menu:set', connectionId: socket.connectionId, preferences });
+        menuSaveTimer = setTimeout(() => {
+          menuSaveTimer = null;
+          ui.update({ menuSaving: false, menuError: '未收到保存确认，请重新连接后检查模型列表。' });
+        }, 8000);
+      },
+      cancelGeneration: (requestId, logicalRequestId) => {
+        const job = jobs.get(requestId);
+        if (
+          !socket?.panelVersion || socket.readyState !== 1 || cancelTimer ||
+          !job?.running || job.owner !== socket || job.experiment || job.controller.signal.aborted ||
+          !requestId || !logicalRequestId ||
+          requestId !== activeRequest || logicalRequestId !== activeLogicalRequest
+        ) return;
+        // The server owns the logical request, including continuation rounds.
+        // Wait for its cancel/settled response rather than abandoning the local stream.
+        ui.update({ stopping: true });
+        tell(socket, {
+          type: 'generation:cancel',
+          connectionId: socket.connectionId,
+          requestId,
+          logicalRequestId,
+        });
+        cancelTimer = setTimeout(() => {
+          cancelTimer = null;
+          ui.update({ stopping: false, error: '未收到停止确认，请在酒馆检查生成状态。' });
+        }, 8000);
+      },
       saveExperiments: settings => {
         if (socket?.readyState !== 1 || socket.protocolVersion !== 2) {
           ui.update({ experimentError: '请先连接新版后台。' });
@@ -189,12 +236,13 @@ export function startMMDB(options = {}) {
   const session = new GooglePageSession(
     page,
     ready => {
+      if (connectionBlock === 'retry') connectionBlock = null;
       if (sessionRevision !== session.contextVersion) {
         sessionRevision = session.contextVersion;
         clearTimeout(reconnectTimer);
         disconnect();
       }
-      ui.update({ session: ready });
+      ui.update({ session: ready, ...(ready ? { activationError: '' } : {}) });
       if (connectionBlock === 'session' && ready) connectionBlock = null;
       if (!ready) {
         clearTimeout(reconnectTimer);
@@ -208,12 +256,21 @@ export function startMMDB(options = {}) {
     message => ui.addEvent(message)
   );
 
-  async function refreshCatalog(owner) {
+  async function refreshCatalog(owner, manual = false) {
     if (!owner || owner !== socket || owner.readyState !== 1 || owner.protocolVersion !== 2) {
       return;
     }
+    if (manual) {
+      if (!owner.panelVersion || catalogController || catalogReplyTimer || !session.ready) return;
+      if (owner.lastManualRefresh != null && performance.now() - owner.lastManualRefresh < 5000) {
+        ui.update({ catalogNotice: '刚刚刷新过，请稍等几秒再试。' });
+        return;
+      }
+      owner.lastManualRefresh = performance.now();
+    }
     clearTimeout(catalogTimer);
     catalogController?.abort();
+    if (owner.panelVersion) ui.update({ menuRefreshing: true, catalogError: '', catalogNotice: '' });
     const controller = new page.AbortController();
     catalogController = controller;
     const revision = session.contextVersion;
@@ -230,7 +287,14 @@ export function startMMDB(options = {}) {
     const timeout = setTimeout(() => controller.abort(), 10000);
     try {
       const raw = await session.listModels(controller.signal);
-      if (!controller.signal.aborted && owner === socket && revision === session.contextVersion) {
+      if (controller.signal.aborted) throw Error('aborted');
+      if (owner === socket && revision === session.contextVersion) {
+        if (owner.panelVersion) {
+          catalogReplyTimer = setTimeout(() => {
+            catalogReplyTimer = null;
+            ui.update({ menuRefreshing: false, catalogError: '后台未确认模型目录，请稍后再刷新。' });
+          }, 8000);
+        }
         tell(owner, {
           type: 'model-catalog',
           connectionId: owner.connectionId,
@@ -239,8 +303,10 @@ export function startMMDB(options = {}) {
         });
       }
     } catch {
-      if (!controller.signal.aborted && owner === socket) {
-        ui.addEvent('模型目录暂未更新，稍后自动重试');
+      if (catalogController === controller && owner === socket && !stopped) {
+        const catalogError = controller.signal.aborted ? '模型目录刷新超时' : '模型目录刷新失败';
+        ui.update({ menuRefreshing: false, catalogError: `${catalogError}，可手动重试。` });
+        ui.addEvent(`${catalogError}，5 分钟后自动重试`);
       }
     } finally {
       clearTimeout(timeout);
@@ -253,10 +319,34 @@ export function startMMDB(options = {}) {
     }
   }
 
-  function disconnect() {
+  function resetConnection() {
     clearTimeout(catalogTimer);
+    clearTimeout(catalogReplyTimer);
     clearTimeout(experimentTimer);
+    clearTimeout(menuSaveTimer);
+    clearTimeout(cancelTimer);
+    menuSaveTimer = catalogReplyTimer = cancelTimer = null;
     catalogController?.abort();
+    catalogController = null;
+    activeRequest = activeLogicalRequest = generation = null;
+    ui.update({
+      link: 'disconnected',
+      experiments: null,
+      experimentSaving: false,
+      requestTotals: null,
+      modelMenu: null,
+      menuSaving: false,
+      menuRefreshing: false,
+      menuError: '',
+      catalogError: '',
+      catalogNotice: '',
+      generation: null,
+      stopping: false,
+      busy: false,
+    });
+  }
+
+  function disconnect() {
     if (socket) {
       const previous = socket;
       socket = null;
@@ -265,12 +355,7 @@ export function startMMDB(options = {}) {
         if (job.owner === previous) job.controller.abort();
       }
     }
-    ui.update({
-      link: 'disconnected',
-      experiments: null,
-      experimentSaving: false,
-      requestTotals: null,
-    });
+    resetConnection();
   }
 
   function connect(target = null) {
@@ -297,6 +382,7 @@ export function startMMDB(options = {}) {
           apiKey: key,
           clientVersion: `mmdb-${MMDB_VERSION}`,
           protocolVersion: 2,
+          panelVersion: 1,
           pageHeartbeat: 1,
           sessionReady: session.ready,
           ...(target ? { takeoverConnectionId: target } : {}),
@@ -327,9 +413,11 @@ export function startMMDB(options = {}) {
 
       if (msg.type === 'registered') {
         connectionBlock = null;
+        registrationRetries = 0;
         takeoverConnectionId = null;
         owner.connectionId = msg.connectionId;
         owner.protocolVersion = msg.protocolVersion;
+        owner.panelVersion = msg.protocolVersion === 2 && msg.panelVersion === 1 ? 1 : 0;
         ui.update({
           link: 'connected',
           connectionBlock: null,
@@ -338,6 +426,7 @@ export function startMMDB(options = {}) {
           experimentError: '',
           requestTotals: msg.requestTotals ?? null,
           requestCounts: null,
+          modelMenu: owner.panelVersion ? msg.modelMenu : null,
         });
         ui.addEvent('已连接本地服务');
         refreshCatalog(owner);
@@ -345,6 +434,39 @@ export function startMMDB(options = {}) {
       }
 
       if (owner.protocolVersion === 2 && msg.connectionId !== owner.connectionId) return;
+
+      if (msg.type === 'model-menu' && owner.panelVersion) {
+        const patch = msg.modelMenu ? { modelMenu: msg.modelMenu } : {};
+        if (typeof msg.saved === 'boolean') {
+          clearTimeout(menuSaveTimer);
+          menuSaveTimer = null;
+          const menuError = msg.saved ? '' : msg.error?.message || '模型列表未保存。';
+          ui.update({ ...patch, menuSaving: false, menuError, menuSaved: msg.saved });
+          ui.addEvent(menuError || '模型列表已保存，回到酒馆重新获取列表即可。');
+        } else {
+          // Neither invalidation nor expiry acknowledges a pending ListModels request.
+          if (['unavailable','stale'].includes(msg.modelMenu?.state) && !msg.error) {
+            ui.update(patch);
+            return;
+          }
+          clearTimeout(catalogReplyTimer);
+          catalogReplyTimer = null;
+          const catalogError = msg.error?.message ?? '';
+          ui.update({ ...patch, menuRefreshing: false, catalogError });
+          if (catalogError) ui.addEvent(catalogError);
+        }
+        return;
+      }
+
+      if (msg.type === 'generation-progress' && owner.panelVersion) {
+        if (!generation || activeRequest !== msg.requestId || activeLogicalRequest !== msg.logicalRequestId) return;
+        generation = { ...generation };
+        for (const key of ['bodyChars', 'thoughtChars', 'round', 'maxContinuations', 'lastUpstreamMs']) {
+          if (Number.isFinite(msg[key]) && msg[key] >= 0) generation[key] = msg[key];
+        }
+        ui.update({ generation });
+        return;
+      }
 
       if (msg.type === 'page-ping') {
         if (typeof msg.nonce !== 'string' || msg.nonce.length > 64) return;
@@ -395,7 +517,9 @@ export function startMMDB(options = {}) {
 
       if (msg.type === 'settled') {
         if (msg.requestId === activeRequest && Number.isFinite(msg.elapsedMs)) {
-          ui.update({ busy: false, elapsed: msg.elapsedMs / 1000 });
+          clearTimeout(cancelTimer);
+          cancelTimer = null;
+          ui.update({ busy: false, stopping: false, elapsed: msg.elapsedMs / 1000 });
         }
         if (msg.experiment) {
           ui.addEvent(
@@ -448,6 +572,7 @@ export function startMMDB(options = {}) {
 
       const job = {
         owner,
+        experiment: !!msg.experiment,
         controller: new page.AbortController(),
         receivedAt: performance.now(),
         elapsedMs: Number(msg.elapsedMs) || 0,
@@ -461,12 +586,23 @@ export function startMMDB(options = {}) {
         .then(async () => {
           if (job.controller.signal.aborted || owner !== socket || owner.readyState !== 1) return;
           job.running = true;
+          clearTimeout(cancelTimer);
+          cancelTimer = null;
+          generation = owner.panelVersion && !msg.experiment && msg.logicalRequestId ? {
+            ...(activeLogicalRequest === msg.logicalRequestId ? generation : null),
+            requestId: msg.requestId,
+            logicalRequestId: msg.logicalRequestId,
+            round: msg.round ?? 0,
+            maxContinuations: msg.maxContinuations ?? 0,
+          } : null;
           activeRequest = msg.requestId;
           activeLogicalRequest = msg.logicalRequestId;
           const elapsed = () =>
             Math.max(0, job.elapsedMs + performance.now() - job.receivedAt) / 1000;
           ui.update({
             busy: true,
+            generation,
+            stopping: false,
             phase: 'preparing',
             requestCounts: msg.requestCounts ?? null,
             model: msg.model,
@@ -521,7 +657,11 @@ export function startMMDB(options = {}) {
             });
           } finally {
             clearInterval(ticker);
-            ui.update({ busy: false, elapsed: elapsed() });
+            if (owner === socket && activeRequest === msg.requestId) {
+              clearTimeout(cancelTimer);
+              cancelTimer = null;
+              ui.update({ busy: false, stopping: false, elapsed: elapsed() });
+            }
           }
         })
         .finally(() => {
@@ -535,17 +675,32 @@ export function startMMDB(options = {}) {
       }
       if (socket !== owner) return;
       socket = null;
-      clearTimeout(catalogTimer);
-      clearTimeout(experimentTimer);
-      catalogController?.abort();
-      ui.update({
-        link: 'disconnected',
-        experiments: null,
-        experimentSaving: false,
-        requestTotals: null,
-      });
+      resetConnection();
+      // Older servers used 1008 for registration timeouts and malformed JSON as well as auth.
+      const timedOut = event.code === 4007 ||
+        (event.code === 1008 && event.reason === 'Registration timeout');
+      if (timedOut) {
+        const wait = [2, 4, 8][registrationRetries++];
+        if (wait && !stopped) {
+          const error = `连接本地服务超时，${wait} 秒后重试（${registrationRetries}/3）。`;
+          ui.update({ error });
+          ui.addEvent(error);
+          connectionBlock = 'retry';
+          reconnectTimer = setTimeout(() => {
+            connectionBlock = null;
+            connect();
+          }, wait * 1000);
+        } else {
+          connectionBlock = 'timeout';
+          const error = '本地服务连续超时，请检查后台后重新连接。';
+          ui.update({ connectionBlock, error });
+          ui.addEvent(error);
+        }
+        return;
+      }
       const blocks = {
-        1008: 'auth',
+        1007: 'protocol',
+        1008: event.reason === 'Invalid JSON' ? 'protocol' : 'auth',
         4008: 'occupied',
         4009: 'headless',
         4010: 'busy',
@@ -553,10 +708,12 @@ export function startMMDB(options = {}) {
         4012: 'session',
       };
       if (blocks[event.code]) {
+        registrationRetries = 0;
         connectionBlock = blocks[event.code];
         clearTimeout(reconnectTimer);
         const errors = {
           auth: '连接被拒绝，请确认面板密钥与本地配置一致。',
+          protocol: '本地服务无法读取连接消息，请检查后台和网页脚本版本后重新连接。',
           busy: '原页面仍有生成或验证任务，请结束后再使用此页面连接。',
         };
         ui.update({ connectionBlock, error: errors[connectionBlock] ?? '' });
@@ -569,8 +726,9 @@ export function startMMDB(options = {}) {
       if (!stopped) reconnectTimer = setTimeout(connect, 2000);
     };
 
-    owner.onerror = () =>
-      ui.update({ error: '无法连接本地服务，请确认启动窗口仍在运行。' });
+    owner.onerror = () => {
+      if (owner === socket) ui.update({ error: '无法连接本地服务，请确认启动窗口仍在运行。' });
+    };
   }
 
   async function syncWake() {

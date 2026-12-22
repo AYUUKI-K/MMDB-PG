@@ -46,12 +46,41 @@ export function textModels(owner,configured,now=Date.now()) {
   return [...result];
 }
 
-export function selectableModels(owner, configured, headless) {
-  return textModels(owner, configured).flatMap(model => {
-    const capability = modelCapability(owner, model);
-    const names = [`pg-${model}`];
-    if (configured.includes(model) || capability?.functionDeclarations) names.push(`pg-${model}-抗截断`);
-    const efforts = thinkingOptions(model, capability, headless) ?? [];
+export function modelPreferences(value = {}) {
+  const invalid = () => { throw new ApiError(400, '模型列表设置无效，请检查收藏和显示范围。', 'invalid_model_preferences'); };
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).some(key => !['favorites','favoritesOnly','regular','extended','hiddenEfforts'].includes(key))) invalid();
+  const {favorites = [], favoritesOnly = false, regular = true, extended = true, hiddenEfforts = []} = value;
+  if (![favoritesOnly, regular, extended].every(flag => typeof flag === 'boolean') || (!regular && !extended)) invalid();
+  if (!Array.isArray(favorites) || favorites.length > 512 || (favoritesOnly && !favorites.length) ||
+      favorites.some(name => typeof name !== 'string' || !/^[a-zA-Z0-9._-]{1,160}$/.test(name))) invalid();
+  if (!Array.isArray(hiddenEfforts) || hiddenEfforts.length > 6 ||
+      hiddenEfforts.some(level => !['none','minimal','low','medium','high','xhigh'].includes(level))) invalid();
+  return {favorites: [...new Set(favorites)], favoritesOnly, regular, extended, hiddenEfforts: [...new Set(hiddenEfforts)]};
+}
+
+// Only filter the advertised list. Existing client presets can still send their exact model IDs.
+export function modelMenu(owner, configured, headless, settings, now = Date.now()) {
+  const preferences = modelPreferences(headless ? undefined : settings);
+  const models = textModels(owner, configured, now);
+  const available = new Set(models);
+  const favorites = preferences.favorites.filter(name => available.has(name));
+  const ordered = preferences.favoritesOnly ? favorites : [...new Set([...favorites, ...models])];
+  const base = new Set(configured);
+  let entries = ordered.flatMap(model => {
+    const capability = modelCapability(owner, model, now);
+    const names = preferences.regular ? [`pg-${model}`] : [];
+    if (preferences.extended && (base.has(model) || capability?.functionDeclarations)) names.push(`pg-${model}-抗截断`);
+    const efforts = (thinkingOptions(model, capability, headless) ?? []).filter(level => !preferences.hiddenEfforts.includes(level));
     return [...names, ...efforts.flatMap(effort => names.map(name => `${name}(${effort})`))];
   });
+  // A lost catalog must not permanently empty the client's picker.
+  const fallback = entries.length === 0;
+  if (fallback) entries = configured.map(model => `pg-${model}${preferences.regular ? '' : '-抗截断'}`);
+  const state = owner?.catalog ? (now - owner.catalogAt < CATALOG_TTL_MS ? 'ready' : 'stale') : owner?.catalogState ?? 'unavailable';
+  return {entries, menu: {models, preferences, state, updatedAt: owner?.catalogAt || null, visibleCount: entries.length, fallback}};
+}
+
+export function selectableModels(owner, configured, headless, settings) {
+  return modelMenu(owner, configured, headless, settings).entries;
 }

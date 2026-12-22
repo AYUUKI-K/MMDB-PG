@@ -22,14 +22,19 @@ export function createStatusPip({screen=window,status=()=>({}),changed=()=>{}}={
     c.fillStyle='#202b32';c.fillRect(0,0,w,h);
     c.fillStyle='#efba83';c.fillRect(24,24,5,h-48);
     c.font='600 22px "Segoe UI","Microsoft YaHei",sans-serif';c.fillText('MEOW-FM / 喵喵电波',46,48);
-    c.font='600 36px "Segoe UI","Microsoft YaHei",sans-serif';c.fillStyle=s.error?'#ffa9ae':'#f0f3f5';
-    c.fillText(s.error?'请检查 AI Studio':s.activating?'正在激活':s.busy?'正在生成':s.session&&s.link==='connected'?'电波已就绪':'等待连接',46,105);
+    const problem=s.error||s.activationError;
+    c.font='600 36px "Segoe UI","Microsoft YaHei",sans-serif';c.fillStyle=problem?'#ffa9ae':'#f0f3f5';
+    c.fillText(problem?'请检查 AI Studio':s.activating?'正在激活':s.stopping?'正在停止':s.busy?'正在生成':s.session&&s.link==='connected'?'电波已就绪':'等待连接',46,105);
     c.font='21px "Segoe UI","Microsoft YaHei",sans-serif';c.fillStyle='#c6d4dc';
     c.fillText(`本地 ${s.link==='connected'?'已连接':'未连接'} · Google ${s.session?'已激活':'待激活'}`,46,150);
     const seconds=Number.isFinite(s.elapsed)?Math.max(0,Math.floor(s.elapsed)):0;
     c.fillText(`耗时 ${seconds} 秒 · 已送达 ${Number.isSafeInteger(s.completed)?s.completed:0} 次`,46,190);
     c.font='18px "Segoe UI","Microsoft YaHei",sans-serif';c.fillStyle='#9cabb4';
-    c.fillText(new Date().toLocaleTimeString('zh-CN',{hour12:false})+' · 请保留 AI Studio 页面',46,234);
+    const count=n=>Number.isSafeInteger(n)&&n>=0?n:0;
+    const progress=s.busy&&s.generation;
+    c.fillText(progress
+      ? `正文 ${count(progress.bodyChars)} · 思考 ${count(progress.thoughtChars)} · 续写 ${count(progress.round)}/${count(progress.maxContinuations)}`
+      : new Date().toLocaleTimeString('zh-CN',{hour12:false})+' · 请保留 AI Studio 页面',46,234,w-70);
   }
   function release(attempt){
     if(!attempt||attempt.released)return;

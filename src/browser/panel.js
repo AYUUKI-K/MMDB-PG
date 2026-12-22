@@ -1,5 +1,6 @@
 // A quiet connection monitor for RP. Static markup never enters innerHTML.
 import { EXPERIMENT_DEFAULTS } from '../shared/experiments.js';
+import { attachModelMenu } from './model-menu.js';
 
 export function mountBridgePanel(actions, initial = {}) {
   const host = document.createElement('mmdb-local-bridge');
@@ -21,6 +22,25 @@ export function mountBridgePanel(actions, initial = {}) {
     @media(max-width:600px){:host{width:min(336px,calc(100vw - 24px))}input:not([type=checkbox]){font-size:16px}article{max-height:calc(100dvh - 24px)}}
     @media(prefers-reduced-motion:reduce){.feature input::before{transition:none}:host([data-busy=true]) #signal,:host([data-busy=true]) .compact .dot{animation:none}}
     select{font:inherit;width:100%;min-height:44px;border:1px solid var(--line);border-radius:var(--control-radius);padding:8px;background:var(--inset);color:var(--ink)}select:disabled{opacity:.45;cursor:not-allowed}select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.features>details{padding:0}.features>details .field{margin-top:8px}@media(max-width:600px){select{font-size:16px}}
+    #live{margin-top:12px;padding:10px 12px;background:var(--inset);border-radius:var(--control-radius);font-size:12px;font-variant-numeric:tabular-nums}
+    #live .row{justify-content:space-between;flex-wrap:wrap}#live b{font-weight:600}#live small{display:block;margin-top:4px;color:var(--secondary);font-size:11px}
+    #cancelGeneration{margin-top:10px;color:var(--bad);background:var(--panel)}
+    #modelMenu{padding-bottom:0}#modelMenu[open]{padding-bottom:16px}#modelMenu .row{justify-content:space-between}#modelMenu button{font-size:12px;padding:6px 9px}
+    #modelMenu .field{margin:10px 0}#modelMenu .field>label,#modelMenu .field>strong{display:block;font-size:12px;margin-bottom:6px;color:var(--ink);font-weight:550}
+    #modelMenu .choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+    #modelMenu .choices button{overflow-wrap:anywhere;padding:4px 2px}
+    #modelMenu .choices [aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+    #modelMenu .choices [aria-pressed=false]{color:var(--secondary);background:transparent}
+    #modelMenu .choices [aria-pressed=true]::before{content:'✓ ';font-weight:bold}
+    #modelMenu .feedback{overflow-wrap:anywhere}#catalogFeedback{flex:1;min-width:0;margin:0}
+    #modelRows{overflow:auto;max-height:min(216px,36dvh);list-style:none;margin:0;padding:0;scrollbar-width:thin}
+    #modelRows li{display:flex;align-items:center;gap:2px}#modelRows li+li{border-top:1px solid var(--line)}
+    #modelMenu #modelRows button{font-size:15px;min-width:40px;padding:6px;border:0}
+    #modelMenu #modelRows .model-toggle{flex:1;display:flex;align-items:center;gap:6px;min-width:0;text-align:left}
+    .model-toggle span:first-child{font-size:18px;color:var(--secondary)}.model-toggle[aria-pressed=true] span:first-child{color:var(--warn)}
+    .model-toggle span+span{font-size:12px;overflow-wrap:anywhere;min-width:0}
+    #modelMenu #saveMenu{flex:1}#modelMenu #modelMore{width:100%}
+    @media(max-width:360px){#modelMenu .choices{grid-template-columns:repeat(2,minmax(0,1fr))}#modelMenu .row{flex-wrap:wrap}#modelMenu button{padding:6px}}
   </style>
   <article aria-label="喵喵电波控制面板">
     <header tabindex="0" aria-label="拖动标题或用方向键移动面板" title="拖动或用方向键移动"><div class="mark">${cat}</div><div class="brand"><strong>喵喵电波</strong><small>MMDB</small></div><button class="icon quiet" id="fold" aria-label="收起面板"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 12h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></header>
@@ -34,6 +54,11 @@ export function mountBridgePanel(actions, initial = {}) {
       <div class="metrics"><span>已送达<b id="completed">0</b>次</span><span>耗时<b id="elapsed">—</b>秒</span></div>
       <p class="model" id="requestCountRow" aria-live="polite">本轮上游 <span id="requestCount">—</span> 次 · 启动累计 <span id="requestTotal">—</span> 次</p>
       <p class="model" id="modelRow" hidden>请求模型 <span id="model"></span></p>
+      <section id="live" aria-label="本次生成进度" hidden>
+        <div class="row"><span>正文 <b id="bodyChars">0</b> 字符</span><span>思考 <b id="thoughtChars">0</b> 字符</span></div>
+        <small>续写 <span id="rounds">0 / 0</span> · <span id="upstreamAge">等待上游数据</span></small>
+        <button id="cancelGeneration" class="wide">停止本次生成</button>
+      </section>
     </main>
     <section class="features" id="generationSettings" aria-label="生成设置">
       <label class="feature" for="inputRead"><span><strong>工具读取输入</strong><small id="inputReadHint">读取最后一组连续用户消息，额外调用一次</small></span><input id="inputRead" type="checkbox" role="switch" aria-describedby="featureFeedback"></label>
@@ -48,6 +73,36 @@ export function mountBridgePanel(actions, initial = {}) {
       </details>
       <p class="feedback" id="featureFeedback" role="status"></p>
     </section>
+    <details id="modelMenu"><summary>酒馆模型列表<span id="menuSummary"></span></summary>
+      <div class="row"><p id="catalogFeedback" class="feedback" role="status"></p><button id="refreshCatalog">刷新目录</button></div>
+      <div id="modelControls">
+        <div class="field">
+          <strong>列表显示</strong>
+          <div class="choices" role="group" aria-label="列表显示">
+            <button id="regular">普通</button><button id="extended">抗截断</button><button id="favoritesOnly">只看收藏</button>
+          </div>
+          <small>勾选的类型会出现在酒馆。当前选用的模型保持不变。</small>
+        </div>
+        <div class="field">
+          <div class="row"><strong>显示思考档位</strong><button id="toggleEfforts" class="quiet">全部隐藏</button></div>
+          <div class="choices" role="group" aria-label="显示思考档位">
+            <button id="none">none</button><button id="minimal">minimal</button><button id="low">low</button>
+            <button id="medium">medium</button><button id="high">high</button><button id="xhigh">xhigh</button>
+          </div>
+          <small>隐藏所有档位可精简列表，保留不带括号的模型名。</small>
+        </div>
+        <div class="field">
+          <label for="modelSearch">收藏与排序 · <span id="favoriteCount"></span></label>
+          <input type="search" id="modelSearch" placeholder="搜索模型名称" autocomplete="off" spellcheck="false">
+          <small>点星标置顶常用模型，按箭头调整收藏顺序。</small>
+        </div>
+        <ul id="modelRows" aria-label="模型名称与收藏顺序"></ul>
+        <p class="empty" id="modelEmpty" hidden>暂无匹配的模型。</p>
+        <button id="modelMore" class="quiet" hidden>显示更多</button>
+        <div class="row"><button id="defaultMenu" class="quiet">恢复默认</button><button id="undoMenu">撤销</button><button id="saveMenu" class="primary">保存列表</button></div>
+        <p id="menuFeedback" class="feedback" role="status"></p>
+      </div>
+    </details>
     <details id="settings"><summary>连接设置</summary>
       <form id="keyForm"><div class="field"><label for="apiKey">反代密钥</label><div class="row"><input id="apiKey" type="password" autocomplete="off" spellcheck="false"><button type="button" class="quiet" id="reveal" aria-label="显示密钥" aria-pressed="false">显示</button></div></div><div class="field"><label for="base">本机 API 地址</label><div class="row"><input id="base" readonly><button type="button" id="copy">复制</button></div></div><button class="wide" type="submit">保存密钥</button></form>
       <button class="wide" id="connect">重新连接本地服务</button><p class="hint">手机酒馆请填写电脑的局域网地址。</p><p class="hint" id="themeHelp"></p>
@@ -97,6 +152,7 @@ export function mountBridgePanel(actions, initial = {}) {
 
   const el = id => root.getElementById(id);
   const view = { ...initial };
+  const renderModelMenu = attachModelMenu(el, actions);
   const events = [];
   let theme = initial.theme ?? 'dark';
   let themeMode = ['tavern', 'light', 'dark'].includes(initial.themeMode)
@@ -234,10 +290,21 @@ export function mountBridgePanel(actions, initial = {}) {
   el('connect').onclick = () => actions.reconnect?.();
   el('takeover').onclick = () => actions.reconnect?.();
   el('activate').onclick = () => actions.activate?.();
+  el('cancelGeneration').onclick = () => {
+    if (view.busy && view.generation && !view.stopping) {
+      actions.cancelGeneration?.(view.generation.requestId, view.generation.logicalRequestId);
+    }
+  };
 
   root.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
-      if (el('settings').open) {
+      if (event.target === el('modelSearch') && event.target.value) {
+        event.target.value = '';
+        event.target.oninput();
+      } else if (el('modelMenu').open && el('modelMenu').contains(event.target)) {
+        el('modelMenu').open = false;
+        el('modelMenu').querySelector('summary').focus();
+      } else if (el('settings').open) {
         el('settings').open = false;
         el('settings').querySelector('summary').focus();
       } else if (host.dataset.detached !== 'true') {
@@ -343,9 +410,31 @@ export function mountBridgePanel(actions, initial = {}) {
     renderEvents();
   };
 
+  function renderProgress() {
+    const progress = view.generation;
+    el('live').hidden = !view.busy || !progress;
+    if (!view.busy || !progress) return;
+    el('bodyChars').textContent = String(progress.bodyChars ?? 0);
+    el('thoughtChars').textContent = String(progress.thoughtChars ?? 0);
+    el('rounds').textContent = `${progress.round} / ${progress.maxContinuations}`;
+    const since = Math.max(0, Math.floor(view.elapsed - progress.lastUpstreamMs / 1000));
+    el('upstreamAge').textContent = Number.isFinite(progress.lastUpstreamMs)
+      ? `最近数据 ${since === 0 ? '刚刚' : since + ' 秒前'}`
+      : '等待上游数据';
+    el('cancelGeneration').disabled = !!view.stopping;
+    el('cancelGeneration').textContent = view.stopping ? '正在停止…' : '停止本次生成';
+  }
+
   function update(patch) {
     Object.assign(view, patch);
+    renderProgress();
+    // Frequent text counters must not rewrite controls or trigger unrelated live announcements.
+    if (Object.hasOwn(patch, 'generation') && Object.keys(patch).length === 1) return;
     if (Object.hasOwn(patch, 'tavernTheme')) applyTheme();
+    if (['modelMenu', 'menuSaved', 'menuSaving', 'menuError', 'menuRefreshing', 'catalogError', 'catalogNotice',
+      'link', 'connectionBlock', 'busy', 'activating'].some(key => Object.hasOwn(patch, key))) {
+      renderModelMenu(view, patch);
+    }
 
     const connected = view.link === 'connected';
     const ready = view.session === true;
@@ -353,6 +442,7 @@ export function mountBridgePanel(actions, initial = {}) {
     const activating = !!view.activating;
     const headless = view.connectionBlock === 'headless';
     const paused = ['occupied', 'busy', 'replaced'].includes(view.connectionBlock);
+    const error = [view.activationError, view.error].filter(Boolean).join(' ');
 
     el('bridgeTag').dataset.ok = String(connected);
     el('sessionTag').dataset.ok = String(ready);
@@ -370,7 +460,7 @@ export function mountBridgePanel(actions, initial = {}) {
           ? '正在激活'
           : busy
             ? '正在生成'
-            : view.error
+            : error
               ? '需要处理'
               : !ready
                 ? '等待激活'
@@ -385,7 +475,7 @@ export function mountBridgePanel(actions, initial = {}) {
       proof: '正在验证会话。',
       'request-sent': '等待 Google 响应。',
       headers: '等待回复内容。',
-      streaming: '正在接收回复，可在酒馆停止。',
+      streaming: view.generation ? '正在接收回复，可在下方或酒馆停止。' : '正在接收回复，可在酒馆停止。',
     };
     el('hint').textContent = headless
       ? '生成由独立后端处理，无需激活或保持此页面。账号管理请打开 MMDB「更多 → 独立模式与账号管理」。'
@@ -395,11 +485,15 @@ export function mountBridgePanel(actions, initial = {}) {
           ? '正在新建对话并发送 Meow，请稍候。'
           : busy
             ? (phaseHint[view.phase] ?? '可在酒馆停止生成。')
-            : !ready
-              ? '新建 AI Studio 对话并发送 Meow。'
-              : !connected
-                ? '启动本地服务后重连。'
-                : '连接已就绪，随时回到你的故事。';
+            : view.activationError
+              ? '处理页面提示后再次点击激活。'
+              : view.connectionBlock === 'auth'
+                ? '请在连接设置中检查反代密钥。'
+                : !ready
+                  ? '新建 AI Studio 对话并发送 Meow。'
+                  : !connected
+                    ? '启动本地服务后重连。'
+                    : '连接已就绪，随时回到你的故事。';
 
     el('activateText').textContent = headless
       ? '无需激活'
@@ -411,12 +505,13 @@ export function mountBridgePanel(actions, initial = {}) {
     el('activate').disabled = headless || busy || activating;
     el('activate').classList.toggle('primary', !ready);
     el('popout').classList.toggle('primary', ready);
-    el('signal').style.background = view.error
+    el('signal').style.background = error
       ? 'var(--bad)'
       : connected && ready
         ? 'var(--signal)'
         : 'var(--warn)';
-    el('connect').disabled = busy || activating || (!ready && !headless);
+    el('connect').disabled = busy || activating ||
+      (!ready && !headless && !['timeout', 'protocol'].includes(view.connectionBlock));
     el('connect').textContent = headless
       ? '重新检测后端模式'
       : paused
@@ -439,7 +534,7 @@ export function mountBridgePanel(actions, initial = {}) {
       '仅统计本后台观测到的生成请求（含失败、重试、续写和能力探测）。不含 Meow 与网页手动生成；累计在后台重启后归零。';
     el('model').textContent = view.model ?? '';
     el('modelRow').hidden = !view.model;
-    el('error').textContent = view.error ?? '';
+    el('error').textContent = headless ? '' : error;
     el('compactText').textContent = headless
       ? '独立模式'
       : paused
@@ -448,7 +543,7 @@ export function mountBridgePanel(actions, initial = {}) {
           ? '激活中'
           : busy
             ? `${Math.floor(view.elapsed ?? 0)}s · 生成中`
-            : view.error
+            : error
               ? '需处理'
               : !ready
                 ? '待激活'

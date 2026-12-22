@@ -359,12 +359,14 @@ export async function handleGenerationRequest({
       ...(reason ? { finishReason: reason } : {}),
     });
 
+    const maxContinuations = extended ? config.maxContinuations ?? 2 : 0;
     const sendTask = message =>
       send(owner, {
         ...message,
         ...(message.type === 'request'
           ? {
               modelIdentity,
+              ...(owner.panelVersion === 1 ? { maxContinuations } : {}),
               ...(headless
                 ? { diagnosticStage: trace.current.reason, diagnosticRound: round }
                 : {}),
@@ -376,6 +378,22 @@ export async function handleGenerationRequest({
         connectionId: owner.connectionId,
         attemptIndex,
       });
+
+    // Throttle metadata only. Complete delivery must never leak buffered text to the panel.
+    let progressTimer;
+    let lastReport = -250;
+    const reportProgress = () => {
+      clearTimeout(progressTimer);
+      progressTimer = undefined;
+      if (ended || owner.panelVersion !== 1 || timing.lastUpstreamMs === undefined) return;
+      lastReport = sinceStart();
+      sendTask({
+        type: 'generation-progress',
+        bodyChars: timing.bodyChars + continuationBuffer.length,
+        thoughtChars: timing.thoughtChars,
+        round, maxContinuations, elapsedMs: lastReport, lastUpstreamMs: timing.lastUpstreamMs,
+      });
+    };
 
     const ensureSSE = () => {
       if (res.destroyed) {
@@ -574,12 +592,18 @@ export async function handleGenerationRequest({
       }
       parser.push(raw);
       deadlines.data(sinceStart(), roundHasContent);
+      if (owner.panelVersion === 1 && !progressTimer) {
+        const wait = lastReport + 250 - sinceStart();
+        if (wait <= 0) reportProgress();
+        else progressTimer = setTimeout(reportProgress, wait);
+      }
     };
 
     let timer;
     let keepAlive;
 
     const cleanup = (status, message = '', errorCode) => {
+      if (progressTimer) reportProgress();
       owner.finishLogicalRequest?.(id);
       ended = true;
       clearTimeout(timer);
@@ -657,6 +681,7 @@ export async function handleGenerationRequest({
     }, config.streamKeepAliveMs ?? 15000);
 
     const finish = () => {
+      if (progressTimer) reportProgress();
       parser.end();
 
       if (inputRead && !inputRead.ready) {
@@ -922,6 +947,7 @@ export async function handleGenerationRequest({
 
     pending.set(currentId, {
       owner,
+      logicalRequestId: id,
       abort,
       diagnostics,
       handle(msg) {

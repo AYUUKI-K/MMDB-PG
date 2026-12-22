@@ -3,16 +3,16 @@ import {join,resolve,relative,isAbsolute,dirname} from 'node:path';
 import {inflateRawSync} from 'node:zlib';
 import {createHash,randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {stripVTControlCharacters} from 'node:util';
 import {planGitUpdate} from './git-update.mjs';
+import {programFiles as files,programDirectories as directories,requiredFiles as required,SOURCE_RECEIPT,
+  updatesDirectory,programPath,completeBackup,cleanHistory,rollbackPlan} from './update-history.mjs';
 
 export const RELEASE_SOURCE='https://raw.githubusercontent.com/AYUUKI-K/MMDB-PG/main/downloads/mmdb-pg-latest.zip';
 export const SOURCE_REPOSITORY='AYUUKI-K/MMDB-PG';
 export const SOURCE_ARCHIVE_URL=`https://codeload.github.com/${SOURCE_REPOSITORY}/zip/refs/heads/main`;
-export const SOURCE_RECEIPT='.source-revision.json';
+export {SOURCE_RECEIPT};
 const githubHeaders={'User-Agent':'MMDB-Updater','Cache-Control':'no-cache'};
-const files=new Set('package.json package-lock.json README.md LICENSE .gitignore .gitattributes build.mjs launch.mjs server.mjs lan-gateway.mjs lan-config.example.json MMDB.cmd MMDB.ps1 mmdb.sh mmdb-manager.ps1'.split(' '));
-const directories=new Set(['src','scripts','tools','tests','docs','licenses','dist','browser-extension','runtime-manager']);
-const required=['package.json','package-lock.json','build.mjs','launch.mjs','server.mjs','tools/portable-manager.mjs'];
 const json=file=>JSON.parse(readFileSync(file,'utf8').replace(/^\uFEFF/,''));
 export function crc32(data) {
   let value=0xffffffff;
@@ -57,7 +57,7 @@ export function unpackRelease(bytes,destination,{revision=null,branch=false}={})
     const path=name.slice(prefix.length),parts=path.replace(/\/$/,'').split('/'),top=parts[0],rootEntry=name===prefix;
     const repositoryMetadata=path==='runtime-manager/.gitignore';
     const selected=!repositoryMetadata&&(directories.has(top)||files.has(path));
-    if(top==='runtime-manager'&&!repositoryMetadata&&(parts.some(part=>part.startsWith('.'))||parts.includes('manager.config.json')||parts.includes('node_modules')))throw Error('更新包包含独立管理器的本机配置或私有数据。');
+    if(top==='runtime-manager'&&!repositoryMetadata&&parts.some(part=>part.startsWith('.')||/^(manager\.config\.json|node_modules)$/i.test(part)))throw Error('更新包包含独立管理器的本机配置或私有数据。');
     if(!name.startsWith(prefix)||(!rootEntry&&(/[\\:\x00-\x1f<>"|?*\uFFFD]/.test(path)||parts.some(part=>!part||part==='.'||part==='..'||/[ .]$/.test(part)||/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))))||(!revision&&!selected&&!rootEntry)||names.has(path.toLowerCase()))throw Error('安装包包含不安全、重复或非程序文件。');
     names.add(path.toLowerCase());total+=length;
     if(total>100*1024*1024||local+30>start||bytes.readUInt32LE(local)!==0x04034b50)throw Error('安装包大小或条目位置无效。');
@@ -116,25 +116,72 @@ function replacementEntries(root,next,entries) {
   function visit(name) {
     const old=child(root,join(root,name)),fresh=child(next,join(next,name));
     const previous=lstatSync(old,{throwIfNoEntry:false}),updated=lstatSync(fresh,{throwIfNoEntry:false});
-    if(previous?.isSymbolicLink())throw Error('程序路径包含链接，未替换当前目录。');
+    if(previous?.isSymbolicLink()||updated?.isSymbolicLink())throw Error('程序路径包含链接，未替换当前目录。');
     // Keep existing directories in place: Windows processes can hold any of
     // them as their cwd, including scripts/. Back up obsolete files too so a
     // failed update restores the full old tree, not just overwritten files.
-    if(previous?.isDirectory()&&(!updated||updated.isDirectory())){
-      const children=new Set([...readdirSync(old),...(updated?readdirSync(fresh):[])]);
+    if(previous?.isDirectory()||updated?.isDirectory()){
+      if(previous&&updated&&previous.isDirectory()!==updated.isDirectory())throw Error('新旧版本文件和目录冲突，未替换当前目录。');
+      const children=new Set([...(previous?readdirSync(old):[]),...(updated?readdirSync(fresh):[])]);
       for(const entry of children)visit(name+'/'+entry);
-    }else result.push(name);
+    }else{
+      programPath(root,name);
+      if([previous,updated].some(entry=>entry&&(!entry.isFile()||entry.nlink!==1)))throw Error('程序目录包含非普通文件或硬链接。');
+      result.push(name);
+    }
   }
   for(const name of entries)visit(name);
   return result;
 }
+
+// Read a bounded bullet list as plain text. Never import a downloaded script to
+// obtain release notes and never pass through terminal escape sequences.
+export function targetNotes(next,version){
+  for(const name of ['tools/terminal-view.mjs','docs/HISTORY.md']){
+    const path=programPath(next,name),entry=lstatSync(path,{throwIfNoEntry:false});
+    if(!entry?.isFile()||entry.size>512*1024)continue;
+    const lines=readFileSync(path,'utf8').split(/\r?\n/);
+    const index=lines.findIndex(line=>line.match(/(?:MEOW-FM\s*·\s*|^#{1,3}\s+v?|^)(\d+\.\d+\.\d+)(?=\s|$|[：:])/i)?.[1]===version);
+    if(index<0)continue;
+    const bullets=[];
+    for(const line of lines.slice(index+1,index+25)){
+      if(!line.trim())continue;
+      if(!/^\s*[•*-]\s+/.test(line)||bullets.length===6)break;
+      bullets.push(stripVTControlCharacters(line.trim()).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,'').slice(0,280));
+    }
+    if(bullets.length)return bullets;
+  }
+  return [];
+}
+
+function prepareFiles(root,next,snapshot,git,version){
+  // Only public manager entries participate. Local settings and runtime state
+  // remain in place, even while Windows has a program directory open.
+  if(lstatSync(join(root,'runtime-manager'),{throwIfNoEntry:false})?.isSymbolicLink())throw Error('独立管理器路径不能是链接。');
+  const entries=git ? ['dist','node_modules'].filter(name=>existsSync(join(next,name)))
+    : readdirSync(next).flatMap(name=>name==='runtime-manager'?readdirSync(join(next,name)).map(child=>name+'/'+child):[name]);
+  for(const name of entries){
+    if(!files.has(name)&&!directories.has(name.split('/')[0])&&name!=='node_modules')throw Error('新版构建产生了非程序文件，未替换当前目录。');
+  }
+  if(!git){
+    writeFileSync(join(next,SOURCE_RECEIPT),JSON.stringify({repository:SOURCE_REPOSITORY,branch:'main',commit:snapshot?.revision??null,version})+'\n',{flag:'wx'});
+    entries.push(SOURCE_RECEIPT);
+  }
+  return replacementEntries(root,next,entries);
+}
+
+function checkIdle(before){
+  if(before.statusError)throw Error(before.statusError);
+  if(before.pending>0)throw Error('当前仍有生成请求，请结束生成后再操作。');
+}
+
 export async function updatePortable({root,env=process.env,source='source',status,stop,start,prepareScript,fetchImpl=fetch,prepareApp=prepare,move=renameSync}) {
   root=realpathSync(root);
   const checkout=existsSync(join(root,'.git'));
   if(checkout && source!=='source')throw Error('Git 源码目录请直接选菜单 2 从上游分支更新。ZIP 更新仅适用于解压安装。');
   const before=await status();
-  if(before.statusError)throw Error(before.statusError);
-  if(before.pending>0)throw Error('当前仍有生成请求，请结束生成后再更新全部。');
+  checkIdle(before);
+  updatesDirectory(root,{requireIdle:true});
   console.log('[1/3] 检查并下载新版 MMDB…');
   const git=checkout?planGitUpdate(root,env):null;
   const snapshot=git??(source==='source'?await resolveSource(fetchImpl):null);
@@ -145,12 +192,8 @@ export async function updatePortable({root,env=process.env,source='source',statu
     console.log(`已是最新源码 ${snapshot.revision.slice(0,12)}，继续检查当前执行后端。`);return prepareScript();
   }
   if(snapshot)console.log(`源码提交：${snapshot.revision.slice(0,12)}`);
-  const bytes=git?git.archive():snapshot?snapshot.bytes:await readRelease(source,fetchImpl),updates=child(root,join(root,'.updates'));
-  if(existsSync(updates)&&lstatSync(updates).isSymbolicLink())throw Error('更新目录不能是链接。');
-  mkdirSync(updates,{recursive:true});
-  const id=randomUUID(),stage=child(updates,join(updates,'stage-'+id)),next=join(stage,'next'),backup=child(updates,join(updates,'backup-'+id));
-  mkdirSync(stage);let changed=false,stopped=false,retain=false,gitActivated=false;const installed=[],saved=[];
-  try{
+  const bytes=git?git.archive():snapshot?snapshot.bytes:await readRelease(source,fetchImpl);
+  const applied=await replaceProgram({root,before,status,stop,start,move,git},next=>{
     unpackRelease(bytes,next,{revision:snapshot?.revision??null,branch:!!snapshot&&!git});
     const manifest=json(join(next,'package.json'));
     if(manifest.name!=='mmdb-pg'||!/^\d+\.\d+\.\d+$/.test(manifest.version))throw Error('更新包标识或版本无效。');
@@ -158,49 +201,66 @@ export async function updatePortable({root,env=process.env,source='source',statu
     const target=manifest.version.split('.').map(Number),current=before.version.split('.').map(Number);
     let comparison=0;for(let i=0;i<3&&!comparison;i++)comparison=Math.sign(target[i]-current[i]);
     if(comparison<0)throw Error(`发布版本 ${manifest.version} 早于本地 ${before.version}，已拒绝降级。`);
-    if(comparison===0&&!snapshot){console.log(`程序已是 ${before.version}，继续检查当前执行后端。`);return await prepareScript();}
-    console.log(`版本 ${before.version} → ${manifest.version}；正在准备依赖。`);
+    if(comparison===0&&!snapshot){console.log(`程序已是 ${before.version}，继续检查当前执行后端。`);return null;}
+    const notes=targetNotes(next,manifest.version);
+    console.log(`版本 ${before.version} → ${manifest.version}\n${notes.join('\n')||'目标版本未附更新说明。'}\n正在准备依赖。`);
     prepareApp(next,env);
-    // Update only public project entries. Local manager.config.json and .runtime
-    // remain in place instead of being moved into a program backup.
-    const managerPath=join(root,'runtime-manager');if(existsSync(managerPath)&&lstatSync(managerPath).isSymbolicLink())throw Error('独立管理器路径不能是链接。');
-    const entries=git ? ['dist','node_modules'].filter(name=>existsSync(join(next,name)))
-      : readdirSync(next).flatMap(name=>name==='runtime-manager'?readdirSync(join(next,name)).map(child=>name+'/'+child):[name]);
-    for(const name of entries){
-      if(!files.has(name)&&!directories.has(name.split('/')[0])&&name!=='node_modules')throw Error('新版构建产生了非程序文件，未替换当前目录。');
-      const old=child(root,join(root,name));
-      if(existsSync(old)&&lstatSync(old).isSymbolicLink())throw Error('程序路径包含链接，未替换当前目录。');
-    }
-    // Receipt participates in the same backup/rollback transaction as program files.
-    if(!git){
-      if(existsSync(join(root,SOURCE_RECEIPT))&&lstatSync(join(root,SOURCE_RECEIPT)).isSymbolicLink())throw Error('源码记录不能是链接。');
-      writeFileSync(join(next,SOURCE_RECEIPT),JSON.stringify({repository:SOURCE_REPOSITORY,branch:'main',commit:snapshot?.revision??null,version:manifest.version})+'\n');
-      entries.push(SOURCE_RECEIPT);
-    }
-    const replacements=replacementEntries(root,next,entries);
+    return {version:manifest.version,names:prepareFiles(root,next,snapshot,git,manifest.version)};
+  });
+  if(applied)console.log('[3/3] 检查当前执行后端，按需准备浏览器脚本…');
+  // A browser step failing does not roll back a successfully updated backend.
+  return prepareScript();
+}
+
+export async function rollbackPortable({root,id,status,stop,start,move=renameSync}){
+  root=realpathSync(root);
+  const before=await status();
+  checkIdle(before);
+  const plan=rollbackPlan(root,id);
+  console.log(`[1/3] 备份已校验，准备从 ${before.version} 回退到 ${plan.version}。`);
+  await replaceProgram({root,before,status,stop,start,move},next=>{
+    plan.stage(next);
+    if((before.executionBackend==='headless'||before.configuredBackend==='headless')&&!existsSync(join(next,'src/server/headless-runtime.mjs')))throw Error('旧版不支持当前执行后端，已取消回退。');
+    return plan;
+  });
+  console.log('[3/3] 回退完成，请重新打开菜单。网页模式请选 3 安装对应版本的脚本并刷新 AI Studio。');
+}
+
+async function replaceProgram({root,before,status,stop,start,move,git},stageFiles){
+  const updates=updatesDirectory(root,{create:true,requireIdle:true});
+  const id=randomUUID(),stage=join(updates,'stage-'+id),next=join(stage,'next'),backup=join(updates,'backup-'+id);
+  mkdirSync(stage);let stopped=false,retain=false,gitActivated=false,completed=false;const installed=[],saved=[];
+  try{
+    const plan=stageFiles(next);
+    if(!plan)return false;
     console.log('[2/3] 保存旧版并重启后台（配置保持不变）…');
     // A stop callback can stop PG and then fail while stopping a manager worker.
     // Restore the previous running service even if that callback only completes partly.
     git?.verify();
     stopped=true;await stop();
+    plan.verify?.();
     mkdirSync(backup);
     // Never rename existing shared directories, including the app root.
-    for(const name of replacements){
-      const old=child(root,join(root,name)),fresh=child(next,join(next,name)),savedPath=child(backup,join(backup,name));
-      mkdirSync(dirname(old),{recursive:true});mkdirSync(dirname(savedPath),{recursive:true});
-      if(existsSync(old)){move(old,savedPath);saved.push(name);}
-      if(existsSync(fresh)){move(fresh,old);installed.push(name);changed=true;}
+    for(const name of plan.names){
+      const old=programPath(root,name),fresh=programPath(next,name),savedPath=programPath(backup,name);
+      mkdirSync(dirname(old),{recursive:true});
+      if(existsSync(old)){mkdirSync(dirname(savedPath),{recursive:true});move(old,savedPath);saved.push(name);}
+      if(existsSync(fresh)){move(fresh,old);installed.push(name);}
     }
     if(git){git.advance();gitActivated=true;}
     await start(before.mode==='lan');
     const live=await status();
-    if(live.statusError||live.serviceVersion!==manifest.version)throw Error('新版后台未按预期版本就绪。');
-    console.log(git ? `MMDB ${manifest.version} 已启动，当前 Git 提交为 ${git.revision.slice(0,12)}。` : `MMDB ${manifest.version} 已启动；旧版保存在 ${backup}`);
+    if(live.statusError||live.serviceVersion!==plan.version)throw Error('新版后台未按预期版本就绪。');
+    try{
+      completeBackup({root,backup,from:before.version,to:plan.version,git:!!git,names:plan.names});
+      completed=true;
+    }catch{console.log('旧程序文件已保留，但无法生成完整备份清单。此备份不参与回退或自动清理。');}
+    console.log(git ? `MMDB ${plan.version} 已启动，当前 Git 提交为 ${git.revision.slice(0,12)}。` : `MMDB ${plan.version} 已启动，旧版保存在 ${backup}`);
   }catch(error){
     // After a successful fast-forward the new code and its built assets agree.
     // Keep that checkout retryable instead of rewinding the user's branch.
     if(gitActivated)throw Error(`源码已更新至 ${git.revision.slice(0,12)}，后台启动或检查失败：${error.message} 请处理提示后重新选 2。`);
-    if(changed||saved.length){
+    if(installed.length||saved.length){
       // Stop only a verified idle service before restoring files. Keep recovery
       // material if stopping or restoring fails; never overwrite a busy service.
       try{
@@ -214,7 +274,9 @@ export async function updatePortable({root,env=process.env,source='source',statu
     }else if(stopped&&before.running){await start(before.mode==='lan');}
     throw error;
   }finally{if(!retain)rmSync(child(updates,stage),{recursive:true,force:true});}
-  console.log('[3/3] 检查当前执行后端，按需准备浏览器脚本…');
-  // A browser step failing does not roll back a successfully updated backend.
-  return prepareScript();
+  if(completed)try{
+    const removed=cleanHistory(root);
+    if(removed)console.log(`已按保留设置清理 ${removed} 份旧备份。`);
+  }catch{console.log('版本已切换，备份清理未完成。请在「版本与备份」检查。');}
+  return true;
 }

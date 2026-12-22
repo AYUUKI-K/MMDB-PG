@@ -36,7 +36,12 @@ test('first frame precedes capture, then metadata and playback precede native Pi
 test('status animation includes only our own allowlisted fields, never prompt/response/credentials',async()=>{
   let status={session:true,link:'connected',elapsed:1,completed:2,apiKey:'private-key',prompt:'private-body',response:'private-response'};
   const f=fixture({status:()=>status});await f.controller.open();assert(f.drawn.includes('电波已就绪'));assert(!f.drawn.join().includes('private-'));
-  status={...status,busy:true,elapsed:9};f.controller.refresh();assert(f.drawn.includes('正在生成'));assert(f.drawn.some(line=>line.includes('9 秒')));f.controller.destroy();
+  status={...status,busy:true,elapsed:9,generation:{bodyChars:120,thoughtChars:81,round:1,maxContinuations:3,body:'private-body'}};
+  f.controller.refresh();assert(f.drawn.includes('正在生成'));assert(f.drawn.some(line=>line.includes('9 秒')));
+  assert(f.drawn.includes('正文 120 · 思考 81 · 续写 1/3'));
+  status.generation.bodyChars='private-data';f.controller.refresh();
+  status={...status,busy:false,activationError:'private-error'};f.controller.refresh();
+  assert(f.drawn.includes('请检查 AI Studio'));assert(!f.drawn.join().includes('private-'));f.controller.destroy();
 });
 test('denied PiP and play failures clean all resources and leave a fresh retry usable',async()=>{
   const f=fixture({request:async()=>{throw Object.assign(Error('denied'),{name:'NotAllowedError'});}});
