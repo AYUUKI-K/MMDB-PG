@@ -26,9 +26,10 @@ const server=http.createServer((req,res)=>{
 });
 server.listen(${port},'127.0.0.1',()=>fs.writeFileSync(here('runtime.pid'),String(process.pid)));
 process.on('SIGTERM',()=>server.close());`);
-  const stalePid=0x7fffffff;
-  writeFileSync(join(root,'runtime.pid'),String(stalePid));
+  const stalePid=0x7fffffff,reusedPid=0x7ffffffe;
+  writeFileSync(join(root,'runtime.pid'),String(reusedPid));
   const manager=createManager({root,inspect:pid=>{
+    if(pid===reusedPid)return {executable:'other.exe',args:['other.exe']};
     if(pid===stalePid)throw Object.assign(Error('permission denied'),{code:'PROCESS_UNREADABLE'});
     return inspectProcess(pid);
   },env:{...process.env,MMDB_PORT:String(port),MMDB_API_KEY:'workflow-test-only',npm_config_offline:'true',npm_config_loglevel:'silent',npm_config_progress:'false'}});
@@ -42,7 +43,7 @@ process.on('SIGTERM',()=>server.close());`);
   assert.equal(url,`http://127.0.0.1:${port}/local-pg.user.js?v=${version}`);
   assert.equal(dependencyState(root).ready,true);
   const pid=readFileSync(join(root,'runtime.pid'),'utf8');
-  assert.notEqual(pid,String(stalePid));
+  assert.notEqual(pid,String(reusedPid));
   writeFileSync(join(root,'busy.flag'),'1');
   await manager.prepareScript();
   assert.equal(readFileSync(join(root,'runtime.pid'),'utf8'),pid,'script update restarted an active service');

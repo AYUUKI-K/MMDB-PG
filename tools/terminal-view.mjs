@@ -7,7 +7,12 @@ const colored=(process.stdout.isTTY||process.env.MEOW_MENU_COLOR==='1')&&!('NO_C
 const esc=String.fromCharCode(27);
 const paint=(key,value)=>colored?`${esc}[38;2;${colors[key]}m${value}${esc}[0m`:value;
 const row=(key,label)=>console.log('   '+paint('key',key)+'  '+paint('ink',label));
-export function releaseNotes(){console.log(`MEOW-FM · 2.1.0
+export function releaseNotes(){console.log(`MEOW-FM · 2.1.1
+
+• 修复重启设备后旧进程号被其他程序复用，导致菜单无法启动或更新的问题。
+• 本机端口空闲时直接选 1 启动。端口被占用时会显示端口号，请回原启动目录核对后台。菜单不会结束归属不明的进程。
+
+2.1.0：
 
 • 模块化重构服务端（拆分为 http-helpers / ws-bridge / generation-runner）与独立控制台脚本（manager-page-script），协议槽位常量化并恢复多行缩进。
 • 移除 downloads/ 二进制预打包产物、1.18.x legacy-components 兼容镜像、重复扩展副本、headless-* 转发垫片与旧版独立启停脚本。

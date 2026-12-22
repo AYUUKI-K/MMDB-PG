@@ -149,20 +149,27 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
     return {port,apiKey,executionBackend,openPlaygroundOnStart};
   };
   function writeConfig(value){const file=path('config.json'),temp=file+'.manager-tmp';writeFileSync(temp,value,{mode:0o600});renameSync(temp,file);}
-  const owned=async()=>{
+  async function staleOrBusy(reason){
+    // The relay publishes its PID only after binding loopback. Leave the old
+    // receipt in place until a new listener replaces it, even on failed starts.
+    const {port}=settings();
+    if(await loopbackPortFree(port))return null;
+    throw Error(`${reason.message}；本机端口 ${port} 已被占用。请在原启动目录检查后台，结束生成后再停止。`,{cause:reason});
+  }
+  const owned=async({allowReusedPid=false}={})=>{
     let pid,record;
     try{pid=Number(readFileSync(path('runtime.pid'),'utf8').trim());}
     catch(error){if(error.code==='ENOENT')return null;throw error;}
     try{record=inspect(pid);}catch(error){
       if(error.code!=='PROCESS_UNREADABLE')throw error;
-      // The relay writes runtime.pid only after binding loopback. A stale receipt
-      // need not be removed: a successful new listener will write its own PID.
-      const {port}=settings();
-      if(await loopbackPortFree(port))return null;
-      throw Error(`${error.message}；本机端口 ${port} 已被占用。请在原启动窗口检查服务，结束生成后再停止。`,{cause:error});
+      return staleOrBusy(error);
     }
     if(!record)return null;
-    if(!commandBelongsToRoot(record,root))throw Error('运行记录指向其他程序或目录，未操作该进程。请先检查 runtime.pid。');
+    if(!commandBelongsToRoot(record,root)){
+      const reason=`runtime.pid 中的 PID ${pid} 指向其他程序或目录，未操作该进程`;
+      if(!allowReusedPid)throw Error(`${reason}。请检查原启动目录。如需启动当前目录的后台，请回主菜单选 1。`);
+      return staleOrBusy(Error(reason));
+    }
     return {pid,record};
   };
   const statusRequest=async()=>{
@@ -183,7 +190,7 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
     if(result.error||result.status!==0)throw Error(`${script} 执行失败，请查看上面的提示。`);
   }
   async function installUnlocked() {
-    manifest();if(await owned())throw Error('后台正在运行，请先在菜单中停止，再安装或修复依赖。');
+    manifest();if(await owned({allowReusedPid:true}))throw Error('后台正在运行，请先在菜单中停止，再安装或修复依赖。');
     if(!dependencyState(root).ready){
       console.log('正在从 npm 官方源安装锁定版本的项目依赖；不执行依赖安装脚本。');
       const npmArgs=['ci','--omit=dev','--omit=optional','--ignore-scripts','--no-audit','--no-fund','--registry=https://registry.npmjs.org/'];
@@ -199,7 +206,7 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
   const install=()=>locked(installUnlocked);
   async function status() {
     const config=settings(),info={version:manifest().version,root,dependency:dependencyState(root),running:false,port:config.port,executionBackend:config.executionBackend,configuredBackend:config.executionBackend,openPlaygroundOnStart:config.openPlaygroundOnStart};
-    const service=await owned();
+    const service=await owned({allowReusedPid:true});
     if(service){
       info.running=true;info.pid=service.pid;
       info.mode=service.record.args?.includes('--lan')||/(?:^|\s)--lan(?:\s|$)/.test(service.record.commandLine??'')?'lan':'local';
@@ -229,7 +236,7 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
     return result.json();
   }
   async function startUnlocked(lan=false,{portWaitMs=0}={}) {
-    manifest();if(await owned()){
+    manifest();if(await owned({allowReusedPid:true})){
       const current=await statusRequest();
       if(current.connections){
         const phone=await enableLAN();if(!phone.available)console.log(phone.message??'手机入口暂不可用，本机继续运行。');
@@ -282,7 +289,7 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
   const start=(lan=false)=>locked(()=>startUnlocked(lan));
   async function readyUnlocked(lan=false,options) {
     // Existing services (including LAN) keep their mode and active requests.
-    if(!dependencyState(root).ready&&!(await owned()))await installUnlocked();
+    if(!dependencyState(root).ready&&!(await owned({allowReusedPid:true})))await installUnlocked();
     await startUnlocked(lan,options);
     const state=await statusRequest();
     if(state.executionBackend==='headless'){const service=await owned(),actualLAN=service?.record.args?.includes('--lan')||/(?:^|\s)--lan(?:\s|$)/.test(service?.record.commandLine??'');const {resumeSupervision}=await import('./unattended.mjs');await resumeSupervision(root,{lan:actualLAN===true});}
@@ -311,8 +318,8 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
     return url;
   }
   const prepareScript=()=>locked(prepareScriptUnlocked);
-  async function stopUnlocked() {
-    const service=await owned();if(!service){const {pauseSupervision}=await import('./unattended.mjs');pauseSupervision(root);console.log('这份便携包没有运行中的 PG 反代；进程守护已暂停。');return;}
+  async function stopUnlocked({allowReusedPid=false}={}) {
+    const service=await owned({allowReusedPid});if(!service){const {pauseSupervision}=await import('./unattended.mjs');pauseSupervision(root);console.log('这份便携包没有运行中的 PG 反代；进程守护已暂停。');return;}
     const state=await statusRequest();
     if(state.pending>0)throw Error('当前还有生成或能力验证请求，请先在酒馆停止或等待完成，再停止后台。');
     const {pauseSupervision}=await import('./unattended.mjs');pauseSupervision(root);
@@ -360,7 +367,7 @@ export function createManager({root=defaultRoot,env=process.env,inspect=inspectP
   const update=(source)=>locked(async()=>{
     const {updatePortable}=await import('./release-update.mjs');
     let reopen=false;
-    const stopUpdate=async()=>{await stopUnlocked();if(existsSync(path('runtime-manager/src/portal.mjs'))){const {stopManagerWorkers}=await import('./manager-update.mjs');reopen=(await stopManagerWorkers(root,{inspect,signal})).wasOpen||reopen;}};
+    const stopUpdate=async()=>{await stopUnlocked({allowReusedPid:true});if(existsSync(path('runtime-manager/src/portal.mjs'))){const {stopManagerWorkers}=await import('./manager-update.mjs');reopen=(await stopManagerWorkers(root,{inspect,signal})).wasOpen||reopen;}};
     const startUpdate=async lan=>{await readyUnlocked(lan);if(reopen){const {ensureManager}=await import('./headless-portal.mjs');await ensureManager(dataDirectoryFor(root));}};
     return updatePortable({root,env,source,status,stop:stopUpdate,start:startUpdate,prepareScript:prepareScriptUnlocked});
   });

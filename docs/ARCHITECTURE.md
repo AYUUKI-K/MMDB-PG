@@ -1,6 +1,6 @@
 # 项目架构与目录约定
 
-本文对应 2.1.0 的目录与维护流程。日常安装和数字菜单操作见 [INSTALLATION.md](INSTALLATION.md)。
+本文对应 2.1.1 的目录与维护流程。日常安装和数字菜单操作见 [INSTALLATION.md](INSTALLATION.md)。
 
 ## 一个源码项目，两种运行入口
 

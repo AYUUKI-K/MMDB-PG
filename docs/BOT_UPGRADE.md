@@ -10,7 +10,7 @@
 
 ```sh
 npm test
-npm run package -- --tracked-only --update-latest
+npm run package -- --tracked-only
 npm run test:package
 npm run test:update
 python tools/package-manager.py

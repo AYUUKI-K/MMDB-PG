@@ -113,6 +113,28 @@ test('an inaccessible Termux PID blocks changes on an occupied port and permits 
   probeCode='ESRCH';
   assert.equal(inspectProcess(pid,'android'),null);
 });
+test('a reused PID blocks an occupied port, then allows a fresh start without touching the old process',async t=>{
+  const root=fixture(t),listener=createServer(),receipt=join(root,'runtime.pid');
+  await new Promise(resolve=>listener.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{if(listener.listening)listener.close();});
+  const port=listener.address().port,pid=12345;
+  writeFileSync(receipt,String(pid));
+  let signals=0,requests=0;
+  const manager=createManager({root,env:{MMDB_PORT:String(port)},
+    inspect:()=>({executable:'node',args:['node',join(root+'-other','launch.mjs')]}),
+    signal:()=>signals++,fetchStatus:async()=>{requests++;return {pending:0};}});
+  for(const action of [manager.status,manager.start,manager.ready,manager.install,manager.update,manager.restart]){
+    await assert.rejects(action(),new RegExp(`PID ${pid}.*其他程序或目录.*端口 ${port} 已被占用`));
+  }
+  assert.equal(readFileSync(receipt,'utf8'),String(pid));
+  await new Promise(resolve=>listener.close(resolve));
+  assert.equal((await manager.status()).running,false);
+  await assert.rejects(manager.start(),/依赖尚未就绪/);
+  for(const action of [manager.stop,manager.restart])await assert.rejects(action(),/其他程序或目录/);
+  assert.equal(signals,0);assert.equal(requests,0);
+  assert.equal(readFileSync(receipt,'utf8'),String(pid));
+  assert.equal(existsSync(join(root,'.manager.lock')),false);
+});
 test('stopping refuses unrelated processes and never signals them',async t=>{
   const root=fixture(t);writeFileSync(join(root,'runtime.pid'),'123');let signals=0;
   const manager=createManager({root,env:{},inspect:()=>({executable:'node',args:['node','another-project.mjs']}),signal:()=>signals++});
