@@ -5,12 +5,15 @@ import json
 import os
 import shutil
 import socket
+import sys
 import subprocess
 import tempfile
 import time
 import zipfile
 
 
+# Windows CI can pipe Chinese startup messages through a cp1252 console.
+sys.stdout.reconfigure(encoding="utf-8")
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['version']
 ARCHIVE = Path(os.environ.get('MMDB_TEST_PACKAGE', ROOT / f'artifacts/mmdb-pg-{VERSION}-universal.zip'))

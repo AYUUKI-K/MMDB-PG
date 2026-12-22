@@ -68,7 +68,18 @@ export function commandBelongsToRoot(record,root,platform=process.platform) {
   // Only the script argument can establish ownership, never an arbitrary later flag.
   if(args.length<2||args[1].startsWith('-'))return false;
   if(!record.cwd&&!isAbsolute(args[1]))return false;
-  return ['launch.mjs','server.mjs'].some(name=>samePath(resolve(record.cwd??root,args[1]),join(root,name),platform));
+  const script=resolve(record.cwd??root,args[1]);
+  const name=platform==='win32'?basename(script).toLowerCase():basename(script);
+  if(!['launch.mjs','server.mjs'].includes(name))return false;
+  const directory=dirname(script);
+  if(samePath(directory,root,platform))return true;
+  // PowerShell can expand an 8.3 TEMP path while Node keeps the short spelling.
+  // Compare the two actual directories, never a prefix or the script name alone.
+  const shortName=/~\d+(?:[\\/]|$)/,localDrive=/^[a-z]:[\\/]/i;
+  if(platform!=='win32'||(!shortName.test(directory)&&!shortName.test(root))||
+     !localDrive.test(directory)||!localDrive.test(root))return false;
+  try{return samePath(realpathSync.native(directory),realpathSync.native(root),platform);}
+  catch{return false;}
 }
 function queryWindowsProcess(pid){
   const command=`$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}' | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress`;

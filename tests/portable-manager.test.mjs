@@ -48,6 +48,19 @@ test('ownership requires the actual script argument, including spaces and Unicod
   assert.equal(commandBelongsToRoot({executable:'browser.exe',args:['browser',join(root,'launch.mjs')]},root),false);
   assert.equal(commandBelongsToRoot({executable:'node.exe',args:['node','launch.mjs']},root),false);
 });
+test('Windows accepts both spellings of the same 8.3 directory but keeps script and owner checks',{skip:process.platform!=='win32'},t=>{
+  const root=fixture(t);
+  const alias=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+    '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); (New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:MMDB_TEST_LONG_DIR).ShortPath'
+  ],{encoding:'utf8',windowsHide:true,env:{...process.env,MMDB_TEST_LONG_DIR:root}}).trim();
+  if(alias.toLowerCase()===root.toLowerCase())return t.skip('8.3 names are disabled on this volume');
+  const record=(folder,script='launch.mjs')=>({executable:'node.exe',commandLine:'node "'+join(folder,script)+'" --background'});
+  assert.equal(commandBelongsToRoot(record(alias),root),true);
+  assert.equal(commandBelongsToRoot(record(root,'server.mjs'),alias),true);
+  assert.equal(commandBelongsToRoot(record(alias,'other.mjs'),root),false);
+  assert.equal(commandBelongsToRoot(record(fixture(t)),alias),false);
+  assert.equal(commandBelongsToRoot(record(alias+'-gone'),root),false);
+});
 test('status is read-only before installation',async t=>{
   const root=fixture(t),manager=createManager({root,env:{}});
   assert.equal((await manager.status()).running,false);assert.equal(dependencyState(root).ready,false);
