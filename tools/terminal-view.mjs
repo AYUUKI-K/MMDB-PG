@@ -7,7 +7,12 @@ const colored=(process.stdout.isTTY||process.env.MEOW_MENU_COLOR==='1')&&!('NO_C
 const esc=String.fromCharCode(27);
 const paint=(key,value)=>colored?`${esc}[38;2;${colors[key]}m${value}${esc}[0m`:value;
 const row=(key,label)=>console.log('   '+paint('key',key)+'  '+paint('ink',label));
-export function releaseNotes(){console.log(`MEOW-FM · 2.2.0
+export function releaseNotes(){console.log(`MEOW-FM · 2.2.1
+
+• 选 2 更新成功后自动加载新版菜单，新增选项可以直接使用。
+• 从 2.2.0 或更早版本首次升级时，请选 0 退出再打开一次，避免「更多」仍只接受 0–8。
+
+2.2.0：
 
 • 主菜单选 6 自检，可复制脱敏报告、安全归档过期运行记录。菜单会自动处理能确认已失效的锁。
 • Meow 面板的「酒馆模型列表」支持刷新目录、收藏排序和筛选模型类型与思考档位。保存后请在酒馆重新获取模型列表。
@@ -100,7 +105,7 @@ export function releaseNotes(){console.log(`MEOW-FM · 2.2.0
 • 保留已有配置、账号凭证和生成行为。
 
 旧安装保留自定义超时；调整方法见 docs/USAGE.md。
-升级后请重新打开菜单。网页模式还需在油猴确认脚本更新，并刷新 AI Studio。
+网页模式升级后请在油猴确认脚本更新，并刷新 AI Studio。
 自定义密钥保持不变；本项目不附带外网地址或外网专用密钥。`);}
 async function main(){
   const mode=process.argv[2]??'home';if(mode==='notes'){releaseNotes();return;}

@@ -283,3 +283,34 @@ test('stopped PG can inspect headless runtime read-only without starting a servi
   const info=await manager.status();assert.equal(info.running,false);assert.equal(info.runtime.ready,true);assert.equal(info.runtime.accountId,undefined);
   assert.equal(existsSync(join(root,'.headless')),false);assert.equal(existsSync(join(root,'runtime.pid')),false);
 });
+test('menu update reloads the on-disk handlers, preserves input and never restarts a failed update',t=>{
+  const windows=process.platform==='win32'&&!process.env.MMDB_TEST_BASH;
+  const root=fixture(t);
+  mkdirSync(join(root,'scripts'));mkdirSync(join(root,'tools'));
+  const file=windows?'scripts/portable.ps1':'scripts/portable.sh';
+  const menu=readFileSync(new URL('../'+file,import.meta.url),'utf8');
+  // Simulate the old menu remaining in memory when the updater replaces its file.
+  writeFileSync(join(root,file),menu.replaceAll('lan-settings','obsolete-lan').replaceAll('history','obsolete-history'));
+  writeFileSync(join(root,'updated'),menu);
+  writeFileSync(join(root,'tools/terminal-view.mjs'),"console.log('view',process.argv[2]);");
+  writeFileSync(join(root,'tools/portable-manager.mjs'),`
+    import {appendFileSync,copyFileSync} from 'node:fs';
+    const action=process.argv[2];
+    appendFileSync('calls',action+'\\n');
+    if(action==='update'){
+      if(process.env.FAIL_UPDATE==='1')process.exit(1);
+      copyFileSync('updated',${JSON.stringify(file)});
+    }
+    if(action==='script-url')console.log('headless');
+  `);
+  const run=(input,fail)=>{
+    writeFileSync(join(root,'calls'),'');
+    const result=spawnSync(windows?'powershell.exe':process.env.MMDB_TEST_BASH||'bash',
+      windows?['-NoProfile','-ExecutionPolicy','Bypass','-File',file]:[file],
+      {cwd:root,input,encoding:'utf8',windowsHide:true,timeout:30000,env:{...process.env,FAIL_UPDATE:fail?'1':'0'}});
+    assert.equal(result.status,0,result.stdout+result.stderr);
+    return readFileSync(join(root,'calls'),'utf8').trim().split('\n');
+  };
+  assert.deepEqual(run('2\n\n5\n9\n\n0\n0\n',true),['update','obsolete-lan']);
+  assert.deepEqual(run('2\n5\n9\n\n10\n\n0\n0\n',false),['update','script-url','lan-settings','history']);
+});

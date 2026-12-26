@@ -72,7 +72,9 @@ update_page() {
   source=$(configured_source)
   if [ -n "$source" ]; then run_action update "$source" || return 1
   else run_action update || return 1; fi
-  script_page prepared
+  script_page prepared || printf '网页脚本安装页未打开，稍后可选 3 重试。\n'
+  printf '程序更新完成，正在重新加载菜单…\n'
+  exec bash ./scripts/portable.sh
 }
 start_page() {
   run_action "${1:-ready}" --menu || return 1

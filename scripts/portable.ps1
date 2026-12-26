@@ -1,4 +1,4 @@
-﻿param([ValidateSet('menu','check','install','start','lan','stop','restart','status','logs','links','ready','ready-lan','script','update','mode-browser','mode-headless','open-pg-on','open-pg-off','accounts','notes','doctor','lan-settings','history')][string]$Action='menu',[string]$Package='')
+﻿param([ValidateSet('menu','check','install','start','lan','stop','restart','status','logs','links','ready','ready-lan','script','update','mode-browser','mode-headless','open-pg-on','open-pg-off','accounts','notes','doctor','lan-settings','history')][string]$Action='menu',[string]$Package='',[ref]$ReloadMenu)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $OutputEncoding=[Console]::OutputEncoding
@@ -6,6 +6,16 @@ $taskAppRoot=Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $taskAppRoot
 $taskDownload='https://nodejs.org/en/download'
 $taskManager=Join-Path $taskAppRoot 'tools\portable-manager.mjs'
+
+# Run each interactive menu in a fresh script scope. Re-read this file after
+# updates without nesting PowerShell processes or leaving an old menu underneath.
+if($Action -eq 'menu' -and $null -eq $ReloadMenu) {
+    do {
+        $again=$false
+        & $PSCommandPath -Package $Package -ReloadMenu ([ref]$again)
+    } while($again)
+    exit $LASTEXITCODE
+}
 
 function Find-Node {
     # Discover a newly installed official runtime without replacing the user's PATH.
@@ -131,9 +141,10 @@ function Open-Script {
 }
 function Update-All {
     Write-Host '更新全部：下载源码 → 保留配置与凭证并重启 PG → 检查当前执行后端。'
-    if(-not (Invoke-Manager 'update')) { return }
-    Open-Script -Prepared
-    Write-Host '更新流程已完成；退出并重新打开菜单以加载新版菜单。'
+    if(-not (Invoke-Manager 'update')) { return $false }
+    try { Open-Script -Prepared }
+    catch { Write-Host "网页脚本安装页未打开，稍后可选 3 重试。$($_.Exception.Message)" -ForegroundColor Yellow }
+    return $true
 }
 function Open-Accounts {
     if(-not (Test-Node)) { Show-Download; return }
@@ -274,7 +285,16 @@ while($true) {
     if($null -eq $taskChoice -or $taskChoice -eq '0') { break }
     switch($taskChoice) {
         '1' { Invoke-Page { Start-FromMenu } }
-        '2' { Invoke-Page { Update-All } }
+        '2' {
+            try {
+                if(Update-All) {
+                    Write-Host '程序更新完成，正在重新加载菜单…'
+                    $ReloadMenu.Value=$true
+                    exit 0
+                }
+            } catch { Write-Host "操作未完成：$($_.Exception.Message)" -ForegroundColor Red }
+            [void](Read-Host '按回车返回菜单')
+        }
         '3' { Invoke-Page { Open-Script } }
         '4' { Invoke-Page { [void](Invoke-Manager 'check') } }
         '5' { Show-More }

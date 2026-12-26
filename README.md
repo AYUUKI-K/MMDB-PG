@@ -2,7 +2,7 @@
 
 终端菜单使用 MEOW-FM 名称，沿用 MMDB 文件名和安装路径。
 
-把已登录的 Google AI Studio Playground 连接到酒馆或兼容 OpenAI 的客户端。当前源码版本 **2.2.0**，支持 Windows、Linux 和 Android Termux，需要 Node.js 22+、npm，以及支持用户脚本的浏览器。
+把已登录的 Google AI Studio Playground 连接到酒馆或兼容 OpenAI 的客户端。当前源码版本 **2.2.1**，支持 Windows、Linux 和 Android Termux，需要 Node.js 22+、npm，以及支持用户脚本的浏览器。
 
 [下载最新版完整包](https://github.com/AYUUKI-K/MMDB-PG/releases/latest) · 已安装用户选 **2 更新全部**。旧菜单提示「运行记录指向其他程序或目录」时，先按[启动修复步骤](docs/INSTALLATION.md#reused-pid)处理。
 
@@ -95,7 +95,7 @@ Linux 先准备 Bash、Node.js 22+、npm、curl、unzip，再执行同一条 `cu
 
 各平台菜单编号一致。安装目录与维护命令见[安装说明](docs/INSTALLATION.md#菜单与安装目录对照)。
 
-程序更新后，选 0 退出并重新打开菜单，以加载新版菜单内容；后台继续运行。
+从 2.2.1 起，选 **2** 更新成功后会自动加载新版菜单。从旧版首次升级时，仍需选 **0** 退出并重新打开一次，后台会继续运行。
 
 选 1 时，独立模式直接显示后台与账号状态。浏览器模式先等待已有页面重连，仍未连接才尝试打开 Playground。浏览器未自动打开时，复制提示地址到装有油猴的浏览器。已安装脚本的用户无需每次重装。
 
